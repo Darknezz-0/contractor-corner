@@ -1,0 +1,541 @@
+// Setup tab — ported from the v2 client (App.tsx SetupView) and
+// extended with the standalone-only screens: Advisor preferences +
+// alerts, the sync-conflict review surface, and Billing (Stripe test
+// mode only). Connected services show the HUMAN provider labels from
+// getState().providers — never the raw adapter names.
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { signOut } from "@/lib/actions/auth";
+import { getBillingStatus, openBillingPortal, startSubscriptionCheckout } from "@/lib/actions/billing";
+import { exportData } from "@/lib/actions/money";
+import { regenerateInviteCode, removeMember, setMemberRole, updateWorkspace } from "@/lib/actions/state";
+import { getState } from "@/lib/actions/state";
+import { getSyncStatus, listSyncConflicts, resolveSyncConflict } from "@/lib/actions/sync";
+import { useLoad, useOutbox } from "@/components/outbox-context";
+import { AdvisorAlertsSection, AdvisorPreferencesSection } from "@/components/advisor";
+import { Card, CCMark, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
+import { downloadTextFile, errText, STATUS_LABEL, todayStr } from "@/lib/helpers";
+import type { Role, SyncConflict } from "@/lib/types";
+
+export function SetupView() {
+  const router = useRouter();
+  const { pendingCount, syncNow, syncing, lastSyncError } = useOutbox();
+  const stateLoad = useLoad(() => getState());
+  const state = stateLoad.data;
+  const sync = useLoad(() => getSyncStatus());
+  const [biz, setBiz] = useState("");
+  const [trade, setTrade] = useState("");
+  const [formInit, setFormInit] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
+
+  // Fill the business form once the workspace loads (never overwrite
+  // edits in progress).
+  useEffect(() => {
+    if (!formInit && state) {
+      setBiz(state.businessName);
+      setTrade(state.trade);
+      setFormInit(true);
+    }
+  }, [formInit, state]);
+
+  const isOffice = state?.role === "office";
+
+  const saveWs = async () => {
+    setError(null);
+    setSaved(false);
+    try {
+      await updateWorkspace({ businessName: biz, trade });
+      setSaved(true);
+      void stateLoad.reload();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const regen = async () => {
+    setError(null);
+    try {
+      await regenerateInviteCode();
+      void stateLoad.reload();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const setRole = async (accountId: string, role: Role) => {
+    setError(null);
+    try {
+      await setMemberRole({ accountId, role });
+      void stateLoad.reload();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const remove = async (accountId: string) => {
+    setError(null);
+    try {
+      await removeMember({ accountId });
+      void stateLoad.reload();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const doExport = async () => {
+    setExportBusy(true);
+    setError(null);
+    try {
+      const r = await exportData();
+      const stamp = todayStr();
+      downloadTextFile(`contractor-corner-customers-${stamp}.csv`, r.customersCsv);
+      downloadTextFile(`contractor-corner-jobs-${stamp}.csv`, r.jobsCsv);
+      downloadTextFile(`contractor-corner-money-${stamp}.csv`, r.moneyCsv);
+      setExportNote("Three spreadsheets downloaded: customers, jobs, and the money ledger.");
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const providerRows: { label: string; value: string; note: string }[] = state
+    ? [
+        {
+          label: "Photo & file storage",
+          value: state.providers.storage,
+          note: "Photos live in this app's own storage. A cloud storage provider can be swapped in behind the same screen.",
+        },
+        {
+          label: "Payments",
+          value: state.providers.payments,
+          note: "Payments are recorded by hand (cash, check, card in person). Card payments online can plug in later — no paid service is required now.",
+        },
+        {
+          label: "Customer texts",
+          value: state.providers.sms,
+          note: "Draft-only: texts are written for you to send from your own phone. A texting service can be connected later when the per-text cost makes sense.",
+        },
+        {
+          label: "Voice-note Advisor",
+          value: state.providers.ai,
+          note: "Turns field voice notes into draft line items. Drafts always wait for office approval, and prices are never invented.",
+        },
+      ]
+    : [];
+
+  if (stateLoad.loading) {
+    return <p className="center muted" style={{ padding: "2.5rem 0" }}>Loading setup…</p>;
+  }
+  if (stateLoad.error || !state) {
+    return (
+      <div className="center" style={{ padding: "2.5rem 0" }}>
+        <p className="error">Setup didn&apos;t load.</p>
+        <div className="mt-3">
+          <GhostBtn onClick={() => void stateLoad.reload()}>Try again</GhostBtn>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mt-4" style={{ display: "flex", justifyContent: "center" }}>
+        <CCMark size={54} />
+      </div>
+      <h2 className="page-title center" style={{ marginTop: "0.5rem" }}>Setup</h2>
+      <ErrBox error={error} />
+
+      <Section title="Your account">
+        <Card>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Signed in as <strong>{state?.accountName}</strong> ·{" "}
+            {state?.role === "field" ? "Field" : "Office"}
+            {state?.isOwner ? " · Business owner" : ""}
+          </p>
+          <p className="mt-1 text-xs muted">
+            Your account is yours alone — the app knows it&apos;s you from your sign-in, and your
+            name goes on the work you do.{" "}
+            {state?.role === "field"
+              ? "Field accounts keep it simple on site: job stage, photos, notes and costs. The money screens live with the office."
+              : "Office accounts handle quotes, invoices, payments, refunds and the price book."}
+          </p>
+          {state && (
+            <p className="mt-2 text-xs muted">
+              Free plan: {state.jobsThisMonth} of {state.freeJobLimit} jobs used this month.
+              {state.isPaid ? " Subscription active — unlimited jobs." : ""}
+              {" "}Everything you enter is saved on the shared backend — the field phone and the
+              office phone see the same jobs.
+            </p>
+          )}
+          <div className="mt-2">
+            <GhostBtn ariaLabel="Sign out" onClick={() => void signOut()}>
+              Sign out
+            </GhostBtn>
+          </div>
+        </Card>
+      </Section>
+
+      <Section title="Your business">
+        <Card>
+          {isOffice ? (
+            <form
+              className="form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSaved(false);
+                void saveWs();
+              }}
+            >
+              <div>
+                <label className="label" htmlFor="ws-name">Business name</label>
+                <input id="ws-name" className="input" maxLength={120} value={biz} onChange={(e) => setBiz(e.target.value)} placeholder="Better Than Your Husband LLC" />
+              </div>
+              <div>
+                <label className="label" htmlFor="ws-trade">Trade</label>
+                <input id="ws-trade" className="input" maxLength={80} value={trade} onChange={(e) => setTrade(e.target.value)} placeholder="Handyman / home repair" />
+              </div>
+              <div className="row-wrap">
+                <PrimaryBtn submit ariaLabel="Save business details">Save</PrimaryBtn>
+                {saved && <span className="text-sm gold-text">Saved ✓</span>}
+              </div>
+            </form>
+          ) : (
+            <p className="text-sm" style={{ margin: 0 }}>
+              <strong>{state?.businessName || "Your business"}</strong>
+              {state?.trade ? ` · ${state.trade}` : ""} — the office keeps the business
+              details up to date.
+            </p>
+          )}
+        </Card>
+      </Section>
+
+      <Section title="Team — who can get in">
+        <p className="mb-2 text-sm muted">
+          Only people with an account in this business can see its jobs. A teammate opens the
+          app, makes their account, and joins with the invite code — they never see another
+          business&apos;s work, and you never see theirs. Joiners always start as Field; the
+          office promotes them here.
+        </p>
+        <Card>
+          <p className="section-title" style={{ fontSize: "1rem" }}>Invite code</p>
+          <div className="mt-2 row-wrap">
+            <span className="invite-code">{state?.inviteCode || "——————"}</span>
+            <GhostBtn
+              ariaLabel="Copy the invite code"
+              onClick={() => {
+                void navigator.clipboard?.writeText(state?.inviteCode ?? "").catch(() => undefined);
+                setCopied(true);
+              }}
+            >
+              {copied ? "Copied ✓" : "Copy"}
+            </GhostBtn>
+            {isOffice && (
+              <GhostBtn ariaLabel="Replace the invite code with a new one" onClick={() => void regen()}>
+                New code
+              </GhostBtn>
+            )}
+          </div>
+          <p className="mt-2 text-xs muted">
+            Read this code to a teammate so they can join. Making a new code locks out anyone
+            who only had the old one.
+          </p>
+        </Card>
+        <ul className="list">
+          {(state?.members ?? []).map((m) => (
+            <li key={m.id}>
+              <Card className="row-between" style={{ padding: "0.5rem 0.75rem" }}>
+                <p className="text-sm" style={{ margin: 0 }}>
+                  <strong>{m.name}</strong>{" "}
+                  <span className="muted">
+                    {m.isOwner ? "· Owner" : ""} {m.isYou ? "· This is you" : ""}
+                  </span>
+                </p>
+                <div className="row-wrap" style={{ flexWrap: "nowrap" }}>
+                  {isOffice && !m.isOwner ? (
+                    <>
+                      <label className="text-xs muted" htmlFor={`role-${m.id}`} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+                        Role for {m.name}
+                      </label>
+                      <select
+                        id={`role-${m.id}`}
+                        aria-label={`Role for ${m.name}`}
+                        className="input"
+                        style={{ width: "auto", minHeight: "2.25rem", padding: "0.25rem 0.5rem" }}
+                        value={m.role}
+                        onChange={(e) => void setRole(m.id, e.target.value as Role)}
+                      >
+                        <option value="field">Field</option>
+                        <option value="office">Office</option>
+                      </select>
+                      {!m.isYou && (
+                        <GhostBtn ariaLabel={`Remove ${m.name} from the business`} onClick={() => void remove(m.id)}>
+                          Remove
+                        </GhostBtn>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-sm muted">{m.role === "field" ? "Field" : "Office"}</span>
+                  )}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      {isOffice && (
+        <Section title="Your data — take it with you">
+          <Card>
+            <p className="text-sm" style={{ margin: 0 }}>
+              Download everything this business has in the app: customers, jobs with their
+              quote/cost/profit, and the full money ledger — as spreadsheets you can open
+              anywhere.
+            </p>
+            <div className="mt-2">
+              <PrimaryBtn ariaLabel="Download my business data as spreadsheets" disabled={exportBusy} onClick={() => void doExport()}>
+                {exportBusy ? "Preparing…" : "Download my data"}
+              </PrimaryBtn>
+            </div>
+            {exportNote && <p className="notice">{exportNote}</p>}
+          </Card>
+        </Section>
+      )}
+
+      <Section title="Sync — offline field captures" id="sync">
+        <Card>
+          <p className="text-sm" style={{ margin: 0 }}>
+            <strong>{pendingCount}</strong> capture{pendingCount === 1 ? "" : "s"} on this phone
+            waiting to sync
+            {sync.data
+              ? ` · Server: ${sync.data.applied} applied, ${sync.data.failed} failed, ${sync.data.pending} pending`
+              : ""}
+            .
+          </p>
+          <p className="mt-1 text-xs muted">
+            New customers and jobs, voice notes, photos, costs and status changes are saved on
+            the phone first, then pushed when there&apos;s signal. Retries are safe — each capture
+            carries its own ID, so nothing lands twice.
+          </p>
+          <div className="mt-2 row-wrap">
+            <PrimaryBtn ariaLabel="Sync now" disabled={syncing} onClick={() => void syncNow().then(() => sync.reload())}>
+              {syncing ? "Syncing…" : "Sync now"}
+            </PrimaryBtn>
+          </div>
+          {lastSyncError && <p className="error text-sm">{lastSyncError}</p>}
+          {sync.data && sync.data.recent.length > 0 && (
+            <ul className="mt-3 list">
+              {sync.data.recent.slice(0, 8).map((r) => (
+                <li key={r.id} className="row-between text-sm">
+                  <span className="muted">
+                    {r.kind.replace("_", " ")} · {new Date(r.createdAt).toLocaleString()}
+                  </span>
+                  <span style={{ color: r.status === "failed" ? "var(--red)" : "var(--gold)" }}>
+                    {r.status}
+                    {r.error ? ` — ${r.error}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <SyncConflictsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
+      </Section>
+
+      <Section title="Advisor settings">
+        <AdvisorPreferencesSection isOffice={isOffice} />
+      </Section>
+
+      <Section title="Advisor alerts">
+        <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
+      </Section>
+
+      {isOffice && (
+        <Section title="Billing">
+          <BillingSection />
+        </Section>
+      )}
+
+      <Section title="Connected services">
+        <ul className="list">
+          {providerRows.map((p) => (
+            <li key={p.label}>
+              <Card>
+                <p className="text-sm" style={{ margin: 0 }}>
+                  <strong>{p.label}</strong>{" "}
+                  <span className="tag">{p.value}</span>
+                </p>
+                <p className="mt-1 text-xs muted" style={{ margin: "0.25rem 0 0" }}>{p.note}</p>
+              </Card>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs muted">
+          Built so each service can be swapped later (different storage, card payments, real
+          texting) without rebuilding the app or moving your data.
+        </p>
+      </Section>
+    </div>
+  );
+}
+
+// --- Sync conflicts: a queued field change clashed with the office
+// version. Never fails silently — the office picks one side here. ---
+
+function SyncConflictsSection({ onOpenJob }: { onOpenJob: (jobId: number) => void }) {
+  const conflicts = useLoad(() => listSyncConflicts());
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [resolvedNote, setResolvedNote] = useState<string | null>(null);
+
+  const resolve = async (c: SyncConflict, resolution: "kept_office" | "applied_field") => {
+    setBusyId(c.id);
+    setError(null);
+    try {
+      await resolveSyncConflict({ conflictId: c.id, resolution });
+      setResolvedNote(
+        resolution === "applied_field"
+          ? "Field change applied — the job moved to the field's stage."
+          : "Kept the office version — the field change was set aside.",
+      );
+      void conflicts.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div id="sync-conflicts" style={{ scrollMarginTop: "6rem" }}>
+      <h3 className="section-title" style={{ marginTop: "1rem" }}>Needs a look — sync conflicts</h3>
+      {conflicts.loading ? (
+        <p className="muted text-sm">Checking for conflicts…</p>
+      ) : conflicts.error ? (
+        <div>
+          <p className="error text-sm">Conflicts didn&apos;t load.</p>
+          <div className="mt-2">
+            <GhostBtn onClick={() => void conflicts.reload()}>Try again</GhostBtn>
+          </div>
+        </div>
+      ) : (conflicts.data?.conflicts.length ?? 0) === 0 ? (
+        <p className="text-sm muted">No conflicts. When a field change clashes with the office version, it shows up here instead of failing quietly.</p>
+      ) : (
+        <ul className="list">
+          {(conflicts.data?.conflicts ?? []).map((c) => {
+            const field = c.fieldPayload as Record<string, unknown>;
+            const server = c.serverValue as Record<string, unknown>;
+            const fieldStatus = typeof field.status === "string" ? STATUS_LABEL[field.status as keyof typeof STATUS_LABEL] ?? field.status : "?";
+            const serverStatus = typeof server.status === "string" ? STATUS_LABEL[server.status as keyof typeof STATUS_LABEL] ?? server.status : "?";
+            return (
+              <li key={c.id}>
+                <Card className="alert-card">
+                  <p className="text-sm" style={{ margin: 0 }}>
+                    <strong>Job #{c.jobId}</strong> — a status change from the field clashed with
+                    the office version.
+                  </p>
+                  <p className="mt-1 text-sm muted" style={{ margin: "0.25rem 0 0" }}>
+                    Field wanted: <strong>{fieldStatus}</strong>
+                    {typeof field.baseStatus === "string" ? ` (it was ${STATUS_LABEL[field.baseStatus as keyof typeof STATUS_LABEL] ?? field.baseStatus} when queued)` : ""}
+                    <br />
+                    Office version now: <strong>{serverStatus}</strong>
+                    {server.archived ? " · archived" : ""}
+                    <br />
+                    <span className="text-xs">{new Date(c.createdAt).toLocaleString()}</span>
+                  </p>
+                  <div className="mt-2 row-wrap">
+                    <PrimaryBtn ariaLabel="Apply the field change" disabled={busyId === c.id} onClick={() => void resolve(c, "applied_field")}>
+                      Apply field change
+                    </PrimaryBtn>
+                    <GhostBtn ariaLabel="Keep the office version" disabled={busyId === c.id} onClick={() => void resolve(c, "kept_office")}>
+                      Keep office version
+                    </GhostBtn>
+                    <GhostBtn ariaLabel="Open that job" onClick={() => onOpenJob(c.jobId)}>
+                      Open job →
+                    </GhostBtn>
+                  </div>
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {resolvedNote && <p className="notice">{resolvedNote}</p>}
+      <ErrBox error={error} />
+    </div>
+  );
+}
+
+// --- Billing: the business's own subscription (Stripe TEST mode only) ---
+
+function BillingSection() {
+  const billing = useLoad(() => getBillingStatus());
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const go = async (fn: () => Promise<{ url: string }>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fn();
+      window.location.href = r.url;
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (billing.loading) return <p className="muted text-sm">Loading billing…</p>;
+  if (billing.error || !billing.data) {
+    return (
+      <Card>
+        <p className="error text-sm">
+          Billing didn&apos;t load — the subscription service may not be set up yet.
+        </p>
+        <div className="mt-2">
+          <GhostBtn onClick={() => void billing.reload()}>Try again</GhostBtn>
+        </div>
+      </Card>
+    );
+  }
+  const b = billing.data;
+  return (
+    <Card>
+      <p className="text-sm" style={{ margin: 0 }}>
+        Subscription: <strong>{b.status ?? "none"}</strong>
+        {b.currentPeriodEnd ? ` · current period ends ${b.currentPeriodEnd.slice(0, 10)}` : ""}
+        {b.hasSubscription ? "" : " · free plan (5 jobs a month)"}
+      </p>
+      <p className="mt-1 text-xs muted">
+        The paid plan is $100 a month and lifts the job limit. Checkout runs in Stripe test
+        mode — no real charge. Cancelling ends access at the period end; your data stays
+        readable and exportable.
+      </p>
+      <ErrBox error={error} />
+      <div className="mt-2 row-wrap">
+        {!b.hasSubscription ? (
+          <PrimaryBtn ariaLabel="Start the subscription" disabled={busy || !b.priceId} onClick={() => void go(() => startSubscriptionCheckout({}))}>
+            {busy ? "Opening…" : "Start subscription — $100/mo"}
+          </PrimaryBtn>
+        ) : (
+          <PrimaryBtn ariaLabel="Manage billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>
+            {busy ? "Opening…" : "Manage billing"}
+          </PrimaryBtn>
+        )}
+      </div>
+      {!b.priceId && !b.hasSubscription && (
+        <p className="mt-2 text-xs muted">
+          The test price isn&apos;t set up yet — the business owner needs to finish the Stripe
+          test setup first.
+        </p>
+      )}
+    </Card>
+  );
+}

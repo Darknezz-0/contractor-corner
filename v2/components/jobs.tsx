@@ -1,0 +1,584 @@
+// Jobs tab — ported from the v2 client (App.tsx JobsView): money
+// board, HandOff-style pipeline board, Getting Started checklist,
+// filters, job list, and the new-job form. Data comes from the
+// standalone server actions; offline captures go through the
+// IndexedDB outbox.
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { getDashboard } from "@/lib/actions/dashboard";
+import { listJobs, saveJob } from "@/lib/actions/jobs";
+import { listCustomers } from "@/lib/actions/customers";
+import { getState } from "@/lib/actions/state";
+import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
+import { Card, ChecklistBtn, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui";
+import { money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
+import type { Capture } from "@/lib/outbox";
+import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
+
+export function MoneyBoard({ dash }: { dash: Dashboard }) {
+  const cells: { label: string; value: number; tone?: string }[] = [
+    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--gold)" },
+    { label: "Still owed", value: dash.outstandingCents },
+    { label: "Profit this month", value: dash.profitMonthCents, tone: "var(--gold)" },
+  ];
+  return (
+    <div className="money-board">
+      {cells.map((c) => (
+        <div key={c.label} className="money-cell">
+          <p className="money-value" style={c.tone ? { color: c.tone } : undefined}>
+            {money(c.value)}
+          </p>
+          <p className="money-label">{c.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// HandOff-style pipeline board: every live job grouped by the stage it
+// sits in, with the quote money riding on that stage. Tapping a stage
+// applies the matching jobs filter below.
+const PIPELINE_STAGES: JobStatus[] = [
+  "lead",
+  "quoted",
+  "scheduled",
+  "in_progress",
+  "done",
+  "invoiced",
+  "paid",
+];
+
+export function PipelineBoard({
+  jobs,
+  filter,
+  onSelect,
+}: {
+  jobs: Job[];
+  filter: string;
+  onSelect: (key: string) => void;
+}) {
+  const rows = PIPELINE_STAGES.map((s) => {
+    const inStage = jobs.filter((j) => !j.archived && j.status === s);
+    return {
+      status: s,
+      count: inStage.length,
+      value: inStage.reduce((sum, j) => sum + j.quoteCents, 0),
+    };
+  }).filter((r) => r.count > 0);
+  if (rows.length === 0) return null;
+  const maxValue = Math.max(...rows.map((r) => r.value), 1);
+  return (
+    <Card>
+      <p className="section-title">Pipeline</p>
+      <p className="text-xs muted">
+        Every live job by stage, with the money riding on each stage. Tap a stage to see just
+        those jobs.
+      </p>
+      <ul className="list">
+        {rows.map((r) => (
+          <li key={r.status}>
+            <button
+              type="button"
+              aria-label={`Show ${STATUS_LABEL[r.status]} jobs`}
+              aria-pressed={filter === r.status}
+              onClick={() => onSelect(r.status)}
+              className={`pipe-row-btn ${filter === r.status ? "active" : ""}`}
+            >
+              <span className="row-between-center">
+                <span className="row-wrap text-sm" style={{ fontWeight: 500 }}>
+                  <span aria-hidden className="dot" style={{ background: STATUS_DOT[r.status] }} />
+                  {STATUS_LABEL[r.status]}
+                  <span className="muted">
+                    · {r.count} job{r.count === 1 ? "" : "s"}
+                  </span>
+                </span>
+                <span className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
+                  {money(r.value)}
+                </span>
+              </span>
+              <span aria-hidden className="pipe-bar">
+                <span
+                  style={{
+                    width: `${Math.max(4, Math.round((r.value / maxValue) * 100))}%`,
+                    background: STATUS_DOT[r.status],
+                  }}
+                />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function GettingStarted({
+  state,
+  customerCount,
+  onGoTab,
+}: {
+  state: State | undefined;
+  customerCount: number;
+  onGoTab: (href: string) => void;
+}) {
+  const [dismissed, setDismissed] = useState(
+    () => typeof localStorage !== "undefined" && localStorage.getItem("cc-checklist-dismissed") === "1",
+  );
+  const steps: { label: string; hint: string; done: boolean; action: string; go: () => void }[] = [
+    {
+      label: "Name your business",
+      hint: "Shows at the top of the app and on customer texts.",
+      done: Boolean(state?.businessName?.trim()),
+      action: "Open Setup",
+      go: () => onGoTab("/setup"),
+    },
+    {
+      label: "Add a teammate",
+      hint: "Field and office share the same jobs. Teammates join with your invite code in Setup.",
+      done: (state?.members.length ?? 0) > 1,
+      action: "Open Setup",
+      go: () => onGoTab("/setup"),
+    },
+    {
+      label: "Add your first customer",
+      hint: "Every job belongs to a customer.",
+      done: customerCount > 0,
+      action: "Add customer",
+      go: () => onGoTab("/customers"),
+    },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  if (dismissed || doneCount === steps.length) return null;
+  return (
+    <Card>
+      <div className="row-between">
+        <p className="section-title">
+          Getting started — {doneCount} of {steps.length} done
+        </p>
+        <button
+          type="button"
+          aria-label="Hide the getting started checklist"
+          className="link-btn"
+          onClick={() => {
+            localStorage.setItem("cc-checklist-dismissed", "1");
+            setDismissed(true);
+          }}
+        >
+          ✕
+        </button>
+      </div>
+      <ul className="list">
+        {steps.map((s) => (
+          <li key={s.label} className="row-wrap" style={{ flexWrap: "nowrap" }}>
+            <span aria-hidden className={`check-circle ${s.done ? "done" : ""}`}>
+              {s.done ? "✓" : ""}
+            </span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <p className={`text-sm ${s.done ? "strike" : ""}`} style={{ margin: 0, fontWeight: 500 }}>
+                {s.label}
+              </p>
+              {!s.done && <p className="text-xs muted" style={{ margin: 0 }}>{s.hint}</p>}
+            </div>
+            {!s.done && (
+              <ChecklistBtn ariaLabel={s.action} onClick={s.go}>
+                {s.action}
+              </ChecklistBtn>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+const FILTERS: { key: string; label: string; match: (j: Job) => boolean }[] = [
+  { key: "active", label: "Active", match: (j) => !j.archived && !["paid", "cancelled"].includes(j.status) },
+  { key: "all", label: "All", match: (j) => !j.archived },
+  { key: "lead", label: "Leads", match: (j) => !j.archived && j.status === "lead" },
+  { key: "quoted", label: "Quoted", match: (j) => !j.archived && j.status === "quoted" },
+  { key: "scheduled", label: "Scheduled", match: (j) => !j.archived && j.status === "scheduled" },
+  { key: "in_progress", label: "In progress", match: (j) => !j.archived && j.status === "in_progress" },
+  { key: "done", label: "Done", match: (j) => !j.archived && j.status === "done" },
+  { key: "invoiced", label: "Invoiced", match: (j) => !j.archived && j.status === "invoiced" },
+  { key: "paid", label: "Paid", match: (j) => !j.archived && j.status === "paid" },
+  { key: "archived", label: "Archived", match: (j) => j.archived },
+];
+
+export function JobsView() {
+  const router = useRouter();
+  const { capture, captures: outbox } = useOutbox();
+  const [filter, setFilter] = useState("active");
+  const [showForm, setShowForm] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const stateLoad = useLoad(() => getState());
+  const jobs = useLoad(() => listJobs());
+  const dash = useLoad(() => getDashboard());
+  const customers = useLoad(() => listCustomers());
+
+  const state = stateLoad.data;
+  const role: Role = state?.role ?? "office";
+
+  const activeFilter = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
+  const visible = (jobs.data?.jobs ?? []).filter((j) => activeFilter?.match(j) ?? true);
+  const queuedJobs = outbox.filter((c) => c.kind === "job");
+  const queuedCustomers = outbox.filter((c) => c.kind === "customer");
+
+  const quickStatus = async (job: Job, next: JobStatus) => {
+    await capture("status_change", { jobId: job.id, status: next, baseStatus: job.status });
+    void jobs.reload();
+  };
+
+  if (stateLoad.loading) {
+    return <p className="center muted" style={{ padding: "2.5rem 0" }}>Loading your workspace…</p>;
+  }
+  if (stateLoad.error || !state) {
+    return (
+      <div className="center" style={{ padding: "2.5rem 0" }}>
+        <p className="error">Couldn&apos;t load the workspace.</p>
+        <div className="mt-3">
+          <GhostBtn onClick={() => void stateLoad.reload()}>Try again</GhostBtn>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {dash.data && <MoneyBoard dash={dash.data} />}
+      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} />}
+      {state && (
+        <p className="mt-2 text-xs muted">
+          {state.jobsThisMonth} of {state.freeJobLimit} free jobs used this month.
+          {state.isPaid ? " Subscription active — unlimited." : ""}
+        </p>
+      )}
+
+      <GettingStarted
+        state={state}
+        customerCount={(customers.data?.customers.length ?? 0) + queuedCustomers.length}
+        onGoTab={(href) => router.push(href)}
+      />
+
+      <div className="page-head">
+        <h2 className="page-title">Jobs</h2>
+        <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
+      </div>
+
+      {notice && <p className="notice">{notice}</p>}
+
+      {showForm && (
+        <JobForm
+          capture={capture}
+          queuedCustomers={queuedCustomers}
+          onSaved={(id) => {
+            setShowForm(false);
+            router.push(`/jobs/${id}`);
+          }}
+          onQueued={() => {
+            setShowForm(false);
+            setNotice(
+              "Saved on this phone. It will appear here as a real job as soon as it syncs — no signal needed to keep working.",
+            );
+          }}
+        />
+      )}
+
+      {queuedJobs.length > 0 && (
+        <ul className="list" aria-label="Jobs waiting to sync">
+          {queuedJobs.map((c) => (
+            <li key={c.clientId}>
+              <Card className="card-dashed">
+                <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                  {String(c.payload.title ?? "New job")}
+                </p>
+                <p className="mt-1 text-sm gold-text" style={{ fontWeight: 600, margin: 0 }}>
+                  On this phone — waiting to sync
+                </p>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="filter-row" role="group" aria-label="Filter jobs by status">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={filter === f.key}
+            onClick={() => setFilter(f.key)}
+            className="filter-btn"
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {jobs.loading ? (
+        <p className="center muted" style={{ padding: "2rem 0" }}>Loading jobs…</p>
+      ) : jobs.error ? (
+        <div className="center" style={{ padding: "2rem 0" }}>
+          <p className="error">Jobs didn&apos;t load.</p>
+          <div className="mt-3">
+            <GhostBtn onClick={() => void jobs.reload()}>Try again</GhostBtn>
+          </div>
+        </div>
+      ) : visible.length === 0 ? (
+        <Card className="center">
+          <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+            No jobs here yet
+          </p>
+          <p className="mt-1 text-sm muted">
+            {(jobs.data?.jobs.length ?? 0) === 0
+              ? "Tap “+ New job” to start the first one — a lead is just a name, a job, and an address."
+              : "Nothing matches this filter. Try another status."}
+          </p>
+        </Card>
+      ) : (
+        <ul className="list">
+          {visible.map((j) => (
+            <li key={j.id}>
+              <Card>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/jobs/${j.id}`)}
+                  aria-label={`Open job ${j.title} for ${j.customerName}`}
+                  style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer" }}
+                >
+                  <div className="row-between">
+                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                      {j.title}
+                    </p>
+                    <StatusChip status={j.status} />
+                  </div>
+                  <p className="mt-1 text-sm muted" style={{ margin: "0.125rem 0 0" }}>
+                    {j.customerName}
+                    {j.address ? ` · ${j.address}` : ""}
+                    {j.scheduledDate ? ` · ${j.scheduledDate}` : ""}
+                    {j.archived ? " · Archived" : ""}
+                  </p>
+                  <div className="mt-2 row-wrap text-sm" style={{ gap: "0.25rem 1rem" }}>
+                    <span>
+                      Quote <strong>{money(j.quoteCents)}</strong>
+                    </span>
+                    {role === "office" && (
+                      <>
+                        <span>
+                          Costs <strong>{money(j.costCents)}</strong>
+                        </span>
+                        <span>
+                          Profit <strong className="gold-text">{money(j.profitCents)}</strong>
+                        </span>
+                      </>
+                    )}
+                    {j.draftCount > 0 && (
+                      <span className="gold-text" style={{ fontWeight: 600 }}>
+                        {j.draftCount} draft{j.draftCount === 1 ? "" : "s"} to review
+                      </span>
+                    )}
+                  </div>
+                </button>
+                {role === "field" && j.status === "scheduled" && (
+                  <div className="mt-2">
+                    <PrimaryBtn onClick={() => void quickStatus(j, "in_progress")}>Start job</PrimaryBtn>
+                  </div>
+                )}
+                {role === "field" && j.status === "in_progress" && (
+                  <div className="mt-2">
+                    <PrimaryBtn onClick={() => void quickStatus(j, "done")}>Mark done</PrimaryBtn>
+                  </div>
+                )}
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function JobForm({
+  capture,
+  queuedCustomers,
+  onSaved,
+  onQueued,
+}: {
+  capture: CaptureFn;
+  queuedCustomers: Capture[];
+  onSaved: (id: number) => void;
+  onQueued: () => void;
+}) {
+  const customers = useLoad(() => listCustomers());
+  // Select value: "id:<server id>" for saved customers, "ref:<client ref>"
+  // for customers still waiting to sync from this phone.
+  const [customerPick, setCustomerPick] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [address, setAddress] = useState("");
+  const [scheduledDate, setScheduledDate] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const list = customers.data?.customers ?? [];
+  const picked = list.find((c) => `id:${c.id}` === customerPick);
+  const noCustomers = list.length === 0 && queuedCustomers.length === 0 && !customers.loading;
+
+  const submit = async () => {
+    setError(null);
+    if (!customerPick) {
+      setError("Pick the customer this job is for.");
+      return;
+    }
+    if (!title.trim()) {
+      setError("Give the job a short title, like “Bathroom fan install”.");
+      return;
+    }
+    const payload = {
+      title: title.trim(),
+      description: description.trim(),
+      address: address.trim(),
+      scheduledDate: scheduledDate || null,
+    };
+    if (customerPick.startsWith("ref:")) {
+      // Customer isn't on the server yet — queue the job behind them.
+      setBusy(true);
+      await capture("job", {
+        clientRef: newClientId(),
+        customerClientRef: customerPick.replace("ref:", ""),
+        ...payload,
+      });
+      setBusy(false);
+      onQueued();
+      return;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setBusy(true);
+      await capture("job", {
+        clientRef: newClientId(),
+        customerId: Number(customerPick.replace("id:", "")),
+        ...payload,
+      });
+      setBusy(false);
+      onQueued();
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await saveJob({
+        id: null,
+        customerId: Number(customerPick.replace("id:", "")),
+        title: payload.title,
+        description: payload.description,
+        address: payload.address,
+        scheduledDate: payload.scheduledDate,
+      });
+      onSaved(r.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <h3 className="section-title">New job</h3>
+      {noCustomers ? (
+        <p className="mt-2 text-sm muted">
+          Add a customer first (Customers tab) — every job belongs to a customer. No signal?
+          Customers can be added offline from the Customers tab too.
+        </p>
+      ) : (
+        <form
+          className="mt-2 form-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <div>
+            <label className="label" htmlFor="job-customer">Customer</label>
+            <select
+              id="job-customer"
+              className="input"
+              value={customerPick}
+              onChange={(e) => {
+                setCustomerPick(e.target.value);
+                const c = list.find((x) => `id:${x.id}` === e.target.value);
+                if (c && !address) setAddress(c.address);
+              }}
+            >
+              <option value="">Choose a customer…</option>
+              {list.map((c) => (
+                <option key={c.id} value={`id:${c.id}`}>
+                  {c.name}
+                </option>
+              ))}
+              {queuedCustomers.map((c) => (
+                <option key={c.clientId} value={`ref:${String(c.payload.clientRef ?? c.clientId)}`}>
+                  {String(c.payload.name ?? "Customer")} (on this phone, not synced yet)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="job-title">Job title</label>
+            <input
+              id="job-title"
+              className="input"
+              maxLength={160}
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Bathroom fan, smoke detector & exterior electrical"
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="job-desc">What needs doing (optional)</label>
+            <textarea
+              id="job-desc"
+              className="input"
+              maxLength={2000}
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div className="grid-2">
+            <div>
+              <label className="label" htmlFor="job-address">Job address</label>
+              <input
+                id="job-address"
+                className="input"
+                maxLength={300}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={picked?.address || "Street address"}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="job-date">Scheduled date (optional)</label>
+              <input
+                id="job-date"
+                type="date"
+                className="input"
+                value={scheduledDate}
+                onChange={(e) => setScheduledDate(e.target.value)}
+              />
+            </div>
+          </div>
+          <ErrBox error={error} />
+          <PrimaryBtn submit ariaLabel="Save new job" disabled={busy}>
+            {busy ? "Saving…" : "Save job"}
+          </PrimaryBtn>
+          <p className="text-xs muted">
+            No signal? Save anyway — the job stays on this phone and syncs when you&apos;re back
+            in range.
+          </p>
+        </form>
+      )}
+    </Card>
+  );
+}

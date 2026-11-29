@@ -1,0 +1,179 @@
+// Session resolution: Supabase Auth user -> accounts row -> membership
+// -> workspace. This is the standalone port of v2's `requireSess` /
+// `requireOffice` / `getAccount` / `getMembership` helpers.
+//
+// Replaces v2's platform-verified `ctx.viewer` identity entirely:
+// - v2 `accounts.identity_key` ("local:<id>" / "peer:<id>" / ...) is
+//   DROPPED. Identity is `auth.users.id` (UUID); `accounts.id` IS that
+//   UUID (FK to auth.users, ON DELETE CASCADE).
+// - The `local:primary` fallback from v2 MUST NOT survive here: no
+//   Supabase Auth user means no session, full stop.
+// - Never trust a client-sent user id or role. Every server action and
+//   route handler calls `supabase.auth.getUser()` fresh.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  createServerSupabaseClient,
+  createServiceSupabaseClient,
+} from "@/lib/supabase/server";
+import type { AccountRow, MembershipRow, Role, WorkspaceRow } from "./types";
+
+export interface Sess {
+  wsId: number;
+  accountId: string; // Supabase Auth UUID
+  actorName: string;
+  role: Role;
+  isOwner: boolean;
+  workspace: WorkspaceRow;
+}
+
+/** The authed Supabase user + their accounts row (if one exists). */
+export async function getAuthAccount(
+  supabase?: SupabaseClient,
+): Promise<{ userId: string; userEmail: string | null; account: AccountRow | null }> {
+  const client = supabase ?? (await createServerSupabaseClient());
+  const {
+    data: { user },
+    error,
+  } = await client.auth.getUser();
+  if (error || !user) {
+    throw new Error("Sign in first — your session has expired or was never started.");
+  }
+  const admin = createServiceSupabaseClient();
+  const { data, error: accErr } = await admin
+    .from("accounts")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (accErr) throw new Error(`Could not load your account: ${accErr.message}`);
+  return {
+    userId: user.id,
+    userEmail: user.email ?? null,
+    account: (data as AccountRow | null) ?? null,
+  };
+}
+
+/** The account's single membership (UNIQUE(account_id) guarantees ≤ 1). */
+export async function getMembership(
+  accountId: string,
+): Promise<MembershipRow | null> {
+  const admin = createServiceSupabaseClient();
+  const { data, error } = await admin
+    .from("memberships")
+    .select("*")
+    .eq("account_id", accountId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load your business membership: ${error.message}`);
+  return (data as MembershipRow | null) ?? null;
+}
+
+export async function getWorkspace(wsId: number): Promise<WorkspaceRow | null> {
+  const admin = createServiceSupabaseClient();
+  const { data, error } = await admin
+    .from("workspaces")
+    .select("*")
+    .eq("id", wsId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the business: ${error.message}`);
+  return (data as WorkspaceRow | null) ?? null;
+}
+
+/**
+ * Resolves the caller's session or throws a plain-language error the UI
+ * can show. Every data action starts here.
+ */
+export async function requireSess(): Promise<Sess> {
+  const { userId, account } = await getAuthAccount();
+  if (!account) {
+    throw new Error("Create your account first — tap through the sign-in steps.");
+  }
+  const membership = await getMembership(account.id);
+  if (!membership) {
+    throw new Error("Join or create a business first — tap through the setup steps.");
+  }
+  const workspace = await getWorkspace(membership.workspace_id);
+  if (!workspace) throw new Error("That business no longer exists.");
+  return {
+    wsId: membership.workspace_id,
+    accountId: account.id,
+    actorName: account.display_name || "A teammate",
+    role: membership.role,
+    isOwner: workspace.owner_account_id === account.id,
+    workspace,
+  };
+}
+
+/** Throws unless the caller is office in their business. */
+export function requireOffice(sess: Sess): void {
+  if (sess.role !== "office") {
+    throw new Error(
+      "That's an office job — switch to an office account, or ask the office to do it.",
+    );
+  }
+}
+
+/** 6 chars from the v2 alphabet (no ambiguous 0/O/1/I/L). */
+export function newInviteCode(): string {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return code;
+}
+
+/**
+ * A workspace any signed-in account may claim: unowned, no memberships,
+ * and holding real setup (a name/trade) or real records (≥1 job or
+ * customer). Standalone adaptation of v2's workspace-1 claim bridge —
+ * there is no pre-sign-in data and no hard-coded workspace id here, so
+ * the claimable workspace is the oldest one matching the rule (used when
+ * a business row was seeded before anyone signed in, e.g. a BTYH import).
+ * Returns null when nothing is claimable.
+ */
+export async function claimableWorkspace(): Promise<WorkspaceRow | null> {
+  const admin = createServiceSupabaseClient();
+  const { data, error } = await admin
+    .from("workspaces")
+    .select("*")
+    .is("owner_account_id", null)
+    .order("id", { ascending: true });
+  if (error) throw new Error(`Could not check for a claimable business: ${error.message}`);
+  for (const ws of (data ?? []) as WorkspaceRow[]) {
+    const { data: mems } = await admin
+      .from("memberships")
+      .select("id")
+      .eq("workspace_id", ws.id)
+      .limit(1);
+    if (mems && mems.length > 0) continue;
+    const hasSetup =
+      (ws.business_name ?? "").trim() !== "" || (ws.trade ?? "").trim() !== "";
+    const { data: jobs } = await admin
+      .from("jobs")
+      .select("id")
+      .eq("workspace_id", ws.id)
+      .limit(1);
+    const { data: custs } = await admin
+      .from("customers")
+      .select("id")
+      .eq("workspace_id", ws.id)
+      .limit(1);
+    if (hasSetup || (jobs && jobs.length > 0) || (custs && custs.length > 0)) {
+      return ws;
+    }
+  }
+  return null;
+}
+
+/** The free-tier job limit for a workspace (setting, default 5). */
+export function workspaceFreeJobLimit(ws: WorkspaceRow): number {
+  const n = ws.free_job_limit;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 5;
+}
+
+/** True when the workspace has an active (or trialing) subscription. */
+export function workspaceIsPaid(ws: WorkspaceRow): boolean {
+  if (ws.is_paid === true) return true;
+  const s = (ws.subscription_status ?? "").toLowerCase();
+  return s === "active" || s === "trialing";
+}

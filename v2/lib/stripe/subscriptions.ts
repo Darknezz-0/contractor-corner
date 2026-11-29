@@ -1,0 +1,183 @@
+// Subscription bookkeeping for the contractor's own plan.
+//
+// The plan: "Contractor Corner", one recurring test price of $100/mo
+// (the BTYH plan figure — Rob's plan, NOT a price Cherylene agreed to;
+// HandOff benchmark $200/mo). The test product/price is created once
+// via the connected Stripe connector in TEST mode; its price id lives
+// in STRIPE_PRICE_ID. Do not create any other product/price in this stage.
+//
+// What lives where:
+// - Stripe is the source of truth for the subscription.
+// - `workspaces.stripe_customer_id` / `stripe_subscription_id` /
+//   `subscription_status` / `subscription_current_period_end` are a
+//   cache, written ONLY from the webhook (never from the Checkout
+//   redirect). Cancelling ends access at period end; the app must not
+//   hard-lock a business out of its own data on cancellation —
+//   read-only access to export data remains.
+
+import type Stripe from "stripe";
+import { createServiceSupabaseClient } from "@/lib/supabase/server";
+import { getStripeClient, stripePriceId } from "./client";
+import { appUrl } from "@/lib/env";
+
+export interface WorkspaceSubscription {
+  status: string | null;
+  currentPeriodEnd: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+}
+
+/** Cached subscription state for a workspace (nulls when never subscribed). */
+export async function getWorkspaceSubscription(
+  workspaceId: number,
+): Promise<WorkspaceSubscription> {
+  const admin = createServiceSupabaseClient();
+  const { data, error } = await admin
+    .from("workspaces")
+    .select(
+      "subscription_status, subscription_current_period_end, stripe_customer_id, stripe_subscription_id",
+    )
+    .eq("id", workspaceId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the subscription: ${error.message}`);
+  const row = (data ?? {}) as {
+    subscription_status?: string | null;
+    subscription_current_period_end?: string | null;
+    stripe_customer_id?: string | null;
+    stripe_subscription_id?: string | null;
+  };
+  return {
+    status: row.subscription_status ?? null,
+    currentPeriodEnd: row.subscription_current_period_end ?? null,
+    stripeCustomerId: row.stripe_customer_id ?? null,
+    stripeSubscriptionId: row.stripe_subscription_id ?? null,
+  };
+}
+
+async function writeWorkspaceSubscription(
+  workspaceId: number,
+  patch: {
+    stripe_customer_id?: string | null;
+    stripe_subscription_id?: string | null;
+    subscription_status?: string | null;
+    subscription_current_period_end?: string | null;
+  },
+): Promise<void> {
+  const admin = createServiceSupabaseClient();
+  const { error } = await admin
+    .from("workspaces")
+    .update(patch)
+    .eq("id", workspaceId);
+  if (error) throw new Error(`Could not save the subscription: ${error.message}`);
+}
+
+/** Find a workspace by its Stripe customer id (webhook path). */
+export async function findWorkspaceByStripeCustomer(
+  stripeCustomerId: string,
+): Promise<number | null> {
+  const admin = createServiceSupabaseClient();
+  const { data, error } = await admin
+    .from("workspaces")
+    .select("id")
+    .eq("stripe_customer_id", stripeCustomerId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not look up the business: ${error.message}`);
+  return (data as { id: number } | null)?.id ?? null;
+}
+
+function subscriptionPatch(sub: Stripe.Subscription) {
+  return {
+    stripe_customer_id:
+      typeof sub.customer === "string" ? sub.customer : sub.customer.id,
+    stripe_subscription_id: sub.id,
+    subscription_status: sub.status,
+    subscription_current_period_end: subscriptionPeriodEnd(sub),
+  };
+}
+
+/**
+ * Current period end for a subscription. Newer Stripe API versions
+ * removed `current_period_end` from the Subscription object itself;
+ * it lives on the first subscription item. Both shapes are handled.
+ */
+function subscriptionPeriodEnd(sub: Stripe.Subscription): string | null {
+  const fromItem = sub.items?.data?.[0]?.current_period_end;
+  const legacy = (sub as unknown as { current_period_end?: number })
+    .current_period_end;
+  const ts = fromItem ?? legacy;
+  return ts ? new Date(ts * 1000).toISOString() : null;
+}
+
+/** Apply a subscription create/update event to the workspace cache. */
+export async function applySubscriptionEvent(sub: Stripe.Subscription): Promise<void> {
+  const customerId =
+    typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+  const wsId = await findWorkspaceByStripeCustomer(customerId);
+  if (wsId == null) return; // Unknown customer — nothing to cache.
+  await writeWorkspaceSubscription(wsId, subscriptionPatch(sub));
+}
+
+/** Apply a subscription delete event: status becomes "canceled". */
+export async function applySubscriptionDeleted(sub: Stripe.Subscription): Promise<void> {
+  const customerId =
+    typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+  const wsId = await findWorkspaceByStripeCustomer(customerId);
+  if (wsId == null) return;
+  await writeWorkspaceSubscription(wsId, {
+    stripe_subscription_id: sub.id,
+    subscription_status: "canceled",
+    subscription_current_period_end: subscriptionPeriodEnd(sub),
+  });
+}
+
+/**
+ * Create a Checkout session for the $100/mo test price. Creates the
+ * Stripe customer on first use and stores the id on the workspace
+ * (the subscription itself is recorded by the webhook, not here).
+ */
+export async function createCheckoutSession(args: {
+  workspaceId: number;
+  businessName: string;
+  email: string;
+}): Promise<{ url: string | null; sessionId: string }> {
+  const stripe = getStripeClient();
+  const sub = await getWorkspaceSubscription(args.workspaceId);
+  let customerId = sub.stripeCustomerId;
+  if (!customerId) {
+    const customer = await stripe.customers.create({
+      name: args.businessName,
+      email: args.email || undefined,
+      metadata: { workspace_id: String(args.workspaceId) },
+    });
+    customerId = customer.id;
+    await writeWorkspaceSubscription(args.workspaceId, {
+      stripe_customer_id: customerId,
+    });
+  }
+  const session = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer: customerId,
+    line_items: [{ price: stripePriceId(), quantity: 1 }],
+    success_url: `${appUrl()}/setup?billing=success`,
+    cancel_url: `${appUrl()}/setup?billing=cancelled`,
+    metadata: { workspace_id: String(args.workspaceId) },
+    subscription_data: { metadata: { workspace_id: String(args.workspaceId) } },
+  });
+  return { url: session.url, sessionId: session.id };
+}
+
+/** Create a billing-portal session (card update / cancel, test mode). */
+export async function createPortalSession(args: {
+  workspaceId: number;
+}): Promise<{ url: string }> {
+  const stripe = getStripeClient();
+  const sub = await getWorkspaceSubscription(args.workspaceId);
+  if (!sub.stripeCustomerId) {
+    throw new Error("No subscription yet — start one from Billing first.");
+  }
+  const session = await stripe.billingPortal.sessions.create({
+    customer: sub.stripeCustomerId,
+    return_url: `${appUrl()}/setup`,
+  });
+  return { url: session.url };
+}

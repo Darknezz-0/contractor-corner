@@ -1,0 +1,270 @@
+// First-run sign-in: account, then a business (claim / create /
+// join), then — for the creator only — the one-screen Advisor
+// questionnaire. Ported from the v2 client (App.tsx Onboarding),
+// wired to the standalone actions. Joiners always start as Field
+// (the role picker is gone at join time); the office promotes them
+// afterwards in Setup.
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  claimBusiness,
+  createAccount,
+  createBusiness,
+  getSession,
+  joinBusiness,
+} from "@/lib/actions/session";
+import { useLoad } from "@/components/outbox-context";
+import { AdvisorQuestionnaire } from "@/components/advisor";
+import { Card, ErrBox, GhostBtn, LogoFull, PrimaryBtn } from "@/components/ui";
+import { errText } from "@/lib/helpers";
+import type { Role } from "@/lib/types";
+
+function RoleSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: Role;
+  onChange: (r: Role) => void;
+}) {
+  return (
+    <div>
+      <label className="label" htmlFor={id}>
+        Your job in the business
+      </label>
+      <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value as Role)}>
+        <option value="office">Office — quotes, invoices, money</option>
+        <option value="field">Field — on site: status, photos, notes, costs</option>
+      </select>
+    </div>
+  );
+}
+
+export function OnboardingClient({ advisor }: { advisor: boolean }) {
+  const router = useRouter();
+  const session = useLoad(() => getSession());
+  const [name, setName] = useState("");
+  const [nameInit, setNameInit] = useState(false);
+  const [role, setRole] = useState<Role>("office");
+  const [bizName, setBizName] = useState("");
+  const [trade, setTrade] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const data = session.data;
+
+  useEffect(() => {
+    if (data?.suggestedName && !nameInit) {
+      setName(data.suggestedName);
+      setNameInit(true);
+    }
+  }, [data, nameInit]);
+
+  useEffect(() => {
+    if (data?.stage === "ready" && !advisor) router.replace("/jobs");
+  }, [data, advisor, router]);
+
+  const run = async (fn: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      after?.();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (session.loading) {
+    return (
+      <div className="onboarding-wrap center">
+        <p className="muted">Loading…</p>
+      </div>
+    );
+  }
+  if (session.error || !data) {
+    return (
+      <div className="onboarding-wrap center">
+        <p className="error">Couldn&apos;t check your sign-in.</p>
+        <div className="mt-3">
+          <GhostBtn onClick={() => void session.reload()}>Try again</GhostBtn>
+        </div>
+      </div>
+    );
+  }
+
+  // Creator-only questionnaire, right after the business is created.
+  if (data.stage === "ready" && advisor) {
+    return (
+      <div className="onboarding-wrap">
+        <LogoFull />
+        <AdvisorQuestionnaire onDone={() => router.push("/jobs")} />
+      </div>
+    );
+  }
+  if (data.stage === "ready") return null; // redirecting to /jobs
+
+  return (
+    <div className="onboarding-wrap">
+      <LogoFull />
+      <p className="mt-3 center text-sm muted">Quote to cash, field + office in sync</p>
+
+      {data.stage === "no_account" ? (
+        <Card>
+          <h2 className="section-title" style={{ fontSize: "1.25rem" }}>First, who are you?</h2>
+          <p className="mt-1 text-sm muted">
+            Your name goes on the work you do here — job history, notes, invoices — so the
+            whole team can see who did what. You&apos;re signed in with your own account; nobody
+            else can act as you.
+          </p>
+          <form
+            className="mt-3 form-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!name.trim()) {
+                setError("Enter your name — it's how your team will know your work.");
+                return;
+              }
+              void run(() => createAccount({ displayName: name }), () => void session.reload());
+            }}
+          >
+            <div>
+              <label className="label" htmlFor="onb-name">Your name</label>
+              <input
+                id="onb-name"
+                className="input"
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Jeremy"
+                autoComplete="name"
+              />
+            </div>
+            <ErrBox error={error} />
+            <PrimaryBtn submit ariaLabel="Create my account" disabled={busy}>
+              {busy ? "Saving…" : "Continue"}
+            </PrimaryBtn>
+          </form>
+        </Card>
+      ) : (
+        <div className="mt-6" style={{ display: "grid", gap: "1rem" }}>
+          <p className="text-sm muted" style={{ margin: 0 }}>
+            Welcome, <strong style={{ color: "var(--text)" }}>{data.accountName}</strong>.
+            Now connect your account to a business. Everything you see from here on belongs
+            to that business only — other businesses can&apos;t see it, and you can&apos;t see theirs.
+          </p>
+
+          {data.claimableBusinessName != null && (
+            <Card>
+              <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Your business is already here</h2>
+              <p className="mt-1 text-sm muted">
+                “{data.claimableBusinessName || "Your business"}” and its customers, jobs
+                and money were saved before sign-in existed. Claim it and everything carries
+                over — nothing is lost.
+              </p>
+              <div className="mt-3 form-stack">
+                <RoleSelect id="claim-role" value={role} onChange={setRole} />
+                <ErrBox error={error} />
+                <PrimaryBtn
+                  ariaLabel="Claim this business as mine"
+                  disabled={busy}
+                  onClick={() => void run(() => claimBusiness({ role }), () => router.push("/jobs"))}
+                >
+                  {busy ? "Claiming…" : "Claim this business"}
+                </PrimaryBtn>
+              </div>
+            </Card>
+          )}
+
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Start a new business</h2>
+            <form
+              className="mt-3 form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!bizName.trim()) {
+                  setError("Give the business a name.");
+                  return;
+                }
+                void run(
+                  () => createBusiness({ businessName: bizName, trade, role }),
+                  () => router.push("/onboarding?advisor=1"),
+                );
+              }}
+            >
+              <div>
+                <label className="label" htmlFor="onb-biz">Business name</label>
+                <input
+                  id="onb-biz"
+                  className="input"
+                  maxLength={120}
+                  value={bizName}
+                  onChange={(e) => setBizName(e.target.value)}
+                  placeholder="Better Than Your Husband LLC"
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="onb-trade">Trade</label>
+                <input
+                  id="onb-trade"
+                  className="input"
+                  maxLength={80}
+                  value={trade}
+                  onChange={(e) => setTrade(e.target.value)}
+                  placeholder="Handyman / home repair"
+                />
+              </div>
+              <RoleSelect id="new-role" value={role} onChange={setRole} />
+              <ErrBox error={error} />
+              <PrimaryBtn submit ariaLabel="Create my business" disabled={busy}>
+                {busy ? "Creating…" : "Create business"}
+              </PrimaryBtn>
+            </form>
+          </Card>
+
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Join a business</h2>
+            <p className="mt-1 text-sm muted">
+              Joining a team? The owner finds the invite code in Setup and reads it to you.
+              You&apos;ll join as Field — the office can promote you after.
+            </p>
+            <form
+              className="mt-3 form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!code.trim()) {
+                  setError("Enter the invite code from the business owner.");
+                  return;
+                }
+                void run(() => joinBusiness({ inviteCode: code }), () => router.push("/jobs"));
+              }}
+            >
+              <div>
+                <label className="label" htmlFor="onb-code">Invite code</label>
+                <input
+                  id="onb-code"
+                  className="input"
+                  maxLength={20}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="ABC123"
+                  autoCapitalize="characters"
+                />
+              </div>
+              <ErrBox error={error} />
+              <PrimaryBtn submit ariaLabel="Join this business" disabled={busy}>
+                {busy ? "Joining…" : "Join business"}
+              </PrimaryBtn>
+            </form>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

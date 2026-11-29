@@ -1,0 +1,100 @@
+// POST /api/stripe/webhook — Stripe test-mode webhook. Signature-
+// verified with STRIPE_WEBHOOK_SECRET. Handles (test mode):
+//   checkout.session.completed
+//   customer.subscription.created / updated / deleted
+//   invoice.payment_failed
+// Subscription state is cached on `workspaces` from these events —
+// never from the Checkout redirect. A failed payment surfaces as a
+// Setup banner (the frontend reads getBillingStatus); no dunning
+// emails in this stage. Customer card payments are Stage 4 and are
+// NOT handled here.
+
+import { NextResponse } from "next/server";
+import type Stripe from "stripe";
+import {
+  getStripeClient,
+  stripeWebhookSecret,
+} from "@/lib/stripe/client";
+import {
+  applySubscriptionDeleted,
+  applySubscriptionEvent,
+  findWorkspaceByStripeCustomer,
+} from "@/lib/stripe/subscriptions";
+import { createServiceSupabaseClient } from "@/lib/supabase/server";
+
+export async function POST(req: Request) {
+  let event: Stripe.Event;
+  try {
+    const stripe = getStripeClient();
+    const rawBody = await req.text();
+    const signature = req.headers.get("stripe-signature");
+    if (!signature) {
+      return NextResponse.json({ error: "Missing Stripe signature." }, { status: 400 });
+    }
+    event = stripe.webhooks.constructEvent(
+      rawBody,
+      signature,
+      stripeWebhookSecret(),
+    );
+  } catch (e) {
+    return NextResponse.json(
+      { error: `Webhook verification failed: ${e instanceof Error ? e.message : "unknown"}` },
+      { status: 400 },
+    );
+  }
+
+  try {
+    switch (event.type) {
+      case "checkout.session.completed": {
+        const session = event.data.object as Stripe.Checkout.Session;
+        if (typeof session.subscription === "string" && session.subscription) {
+          const stripe = getStripeClient();
+          const sub = await stripe.subscriptions.retrieve(session.subscription);
+          await applySubscriptionEvent(sub);
+        }
+        break;
+      }
+      case "customer.subscription.created":
+      case "customer.subscription.updated": {
+        await applySubscriptionEvent(event.data.object as Stripe.Subscription);
+        break;
+      }
+      case "customer.subscription.deleted": {
+        await applySubscriptionDeleted(event.data.object as Stripe.Subscription);
+        break;
+      }
+      case "invoice.payment_failed": {
+        // Surface as a Setup banner via getBillingStatus (status stays
+        // whatever Stripe reports; the banner reads the subscription
+        // status + a failed-payment flag). Record the failure so the
+        // frontend can show "update your card in the billing portal".
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === "string"
+            ? invoice.customer
+            : invoice.customer?.id;
+        if (customerId) {
+          const wsId = await findWorkspaceByStripeCustomer(customerId);
+          if (wsId != null) {
+            const admin = createServiceSupabaseClient();
+            await admin
+              .from("workspaces")
+              .update({ subscription_status: "past_due" })
+              .eq("id", wsId);
+          }
+        }
+        break;
+      }
+      default:
+        // Unknown test-mode event: acknowledge, ignore.
+        break;
+    }
+    return NextResponse.json({ received: true });
+  } catch (e) {
+    console.error("Stripe webhook handler failed:", e);
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Webhook handler failed." },
+      { status: 500 },
+    );
+  }
+}
