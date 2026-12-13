@@ -25,6 +25,7 @@ const CHECK_LABEL: Record<string, string> = {
   missing_material_labour: "Estimates missing materials or labour",
   low_margin: "Low margins",
   drafts_waiting: "Drafts waiting",
+  estimate_feedback: "Estimate feedback",
 };
 
 export function AnswerAlertButtons({

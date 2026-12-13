@@ -17,8 +17,11 @@ import {
 import { currentMonthPrefix, dbError } from "@/lib/db/helpers";
 import { monthPrefixChicago } from "@/lib/money";
 import {
-  ADVISOR_HUMAN_LABEL,
   advisorAdapter,
+  advisorHumanLabel,
+  advisorModelConfigured,
+  advisorModelDisplayName,
+  advisorModelId,
 } from "@/lib/adapters/advisor";
 import { PAYMENTS_HUMAN_LABEL, paymentsAdapter } from "@/lib/adapters/payments";
 import { SMS_HUMAN_LABEL, smsAdapter } from "@/lib/adapters/sms";
@@ -30,12 +33,11 @@ import type { AccountRow, MembershipRow } from "@/lib/db/types";
  * the team, the invite code, provider labels, and this month's
  * free-tier job count.
  *
- * CHANGE from v2: Setup shows HUMAN labels ("Built in (rules only)",
- * "By hand", "Drafts only", "Supabase Storage") instead of the raw
- * adapter names (`built_in`, `manual`, `draft_only`, `local_blobs`).
- * The raw names are still returned in `providerNames` for debugging —
- * the frontend must not display them. Two fields are added:
- * `subscriptionStatus` and `isPaid` (unlimited when paid).
+ * CHANGE from v2: Setup shows HUMAN labels ("By hand", "Drafts only",
+ * "Supabase Storage") instead of raw adapter names. The Advisor label is
+ * dynamic and honest: it names the configured model, or says rules-only
+ * when no server model key is configured. Raw names are still returned in
+ * `providerNames` for debugging — the frontend must not display them.
  */
 export async function getState() {
   const sess = await requireSess();
@@ -91,7 +93,13 @@ export async function getState() {
       storage: STORAGE_HUMAN_LABEL,
       payments: PAYMENTS_HUMAN_LABEL,
       sms: SMS_HUMAN_LABEL,
-      ai: ADVISOR_HUMAN_LABEL,
+      ai: advisorHumanLabel(),
+    },
+    advisorModel: {
+      configured: advisorModelConfigured(),
+      modelId: advisorModelId(),
+      displayName: advisorModelDisplayName(),
+      label: advisorHumanLabel(),
     },
     // Raw adapter names — debugging only, never display these:
     providerNames: {

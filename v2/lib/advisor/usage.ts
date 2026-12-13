@@ -1,36 +1,22 @@
 // Advisor monthly usage — the counter behind the 50-use ceiling.
 //
-// One "use" is one event-triggered Advisor evaluation: an estimate
-// issued (runEstimateChecks) or a cost recorded (runOverrunCheck).
-// Every use writes one count into `advisor_usage_monthly.check_runs`
-// for the current Chicago month, and the count lives in the database
-// so it survives restarts. At the ceiling, further evaluations are
-// refused with AdvisorLimitError until the next month.
+// One "use" is one event-triggered Advisor evaluation or one model-backed
+// field-note extraction. Every use writes one count into
+// `advisor_usage_monthly.check_runs` for the current Chicago month. Every
+// actual model call also increments `inference_calls`.
 //
-// Notes on scope (decided 2026-11-27, free-tier loophole fix):
-// - The ceiling applies to every workspace, free or paid. The $99 paid
-//   tier lifts the 5-jobs-per-month job limit; it does not lift the
-//   Advisor ceiling — the contract for this fix sets the ceiling at 50
-//   with no paid exception.
-// - The dashboard's overrun re-check does NOT consume the budget and
-//   does NOT run when blocked: it only re-surfaces conditions the event
-//   path already evaluated, and a dashboard load must never burn the
-//   month's budget (one load over ten active jobs would otherwise cost
-//   ten uses). Callers pass { recordUse: false } for that path.
-// - Migration 0004 created this table for Phase 2 inference and noted
-//   "hitting it turns inference off while rules keep running". In
-//   Phase 1 there is no inference, so a ceiling that only gated
-//   inference would gate nothing — the ceiling now governs the
-//   rules-only check runs themselves, counted in the new `check_runs`
-//   column (migration 0005). `inference_calls` stays 0 in Phase 1.
-// - The increment uses the same optimistic-concurrency pattern as the
-//   document-number counter (update … where check_runs = current,
-//   retry on a lost race), so two simultaneous uses never lose a count.
+// At the ceiling, no further model call is made. Rules-only checks and
+// rules-only field-note extraction still run; they simply do not consume
+// another counted use once the ceiling has been reached.
+//
+// The increments use optimistic concurrency (update … where the current
+// count still matches, retry on a lost race), so simultaneous uses do not
+// lose counts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { currentMonthPrefix, dbError } from "@/lib/db/helpers";
 import type { Sess } from "@/lib/db/session";
 import { advisorMonthlyCeiling } from "@/lib/env";
+import { monthPrefixChicago } from "@/lib/money";
 import type { AdvisorUsageMonthlyRow } from "@/lib/db/types";
 
 /** Thrown when the workspace has used its Advisor checks for the month. */
@@ -52,6 +38,15 @@ export interface AdvisorUsage {
   used: number;
   limit: number;
   blocked: boolean;
+  inferenceCalls: number;
+}
+
+function usageError(action: string, error: { message: string } | null): Error {
+  return new Error(`${action} failed: ${error?.message ?? "unknown database error"}`);
+}
+
+function currentMonthPrefix(): string {
+  return monthPrefixChicago(new Date());
 }
 
 async function loadRow(
@@ -61,12 +56,28 @@ async function loadRow(
 ): Promise<AdvisorUsageMonthlyRow | null> {
   const { data, error } = await admin
     .from("advisor_usage_monthly")
-    .select("check_runs, ceiling")
+    .select("check_runs, inference_calls, ceiling")
     .eq("workspace_id", wsId)
     .eq("month", month)
     .maybeSingle();
-  if (error) throw dbError("Loading Advisor usage", error);
+  if (error) throw usageError("Loading Advisor usage", error);
   return (data as AdvisorUsageMonthlyRow | null) ?? null;
+}
+
+function toUsage(
+  month: string,
+  row: AdvisorUsageMonthlyRow | null,
+  fallbackLimit: number,
+): AdvisorUsage {
+  const used = row?.check_runs ?? 0;
+  const limit = row?.ceiling ?? fallbackLimit;
+  return {
+    month,
+    used,
+    limit,
+    blocked: used >= limit,
+    inferenceCalls: row?.inference_calls ?? 0,
+  };
 }
 
 /** This month's Advisor usage for the workspace (0 when nothing used yet). */
@@ -76,56 +87,122 @@ export async function getAdvisorUsage(
 ): Promise<AdvisorUsage> {
   const month = currentMonthPrefix();
   const row = await loadRow(admin, sess.wsId, month);
-  const used = row?.check_runs ?? 0;
-  const limit = row?.ceiling ?? advisorMonthlyCeiling();
-  return { month, used, limit, blocked: used >= limit };
+  return toUsage(month, row, advisorMonthlyCeiling());
 }
 
 /**
  * Records one Advisor use for the current month, or throws
  * AdvisorLimitError when the ceiling is already reached (nothing is
- * recorded for a refused use). Returns the usage after recording.
+ * recorded for a refused use). Pass `inference: true` when this use is
+ * the reservation immediately before an actual model call; that also
+ * increments `inference_calls` in the same update.
  */
 export async function takeAdvisorUse(
+  admin: SupabaseClient,
+  sess: Sess,
+  options?: { inference?: boolean },
+): Promise<AdvisorUsage> {
+  const month = currentMonthPrefix();
+  const limit = advisorMonthlyCeiling();
+  const inference = options?.inference === true;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const row = await loadRow(admin, sess.wsId, month);
+    if (row) {
+      const used = row.check_runs ?? 0;
+      const inferenceCalls = row.inference_calls ?? 0;
+      const ceiling = row.ceiling ?? limit;
+      if (used >= ceiling) {
+        throw new AdvisorLimitError(used, ceiling);
+      }
+      const nextUsed = used + 1;
+      const nextInferenceCalls = inferenceCalls + (inference ? 1 : 0);
+      const { data: updated, error: updErr } = await admin
+        .from("advisor_usage_monthly")
+        .update({
+          check_runs: nextUsed,
+          inference_calls: nextInferenceCalls,
+        })
+        .eq("workspace_id", sess.wsId)
+        .eq("month", month)
+        .eq("check_runs", used)
+        .eq("inference_calls", inferenceCalls)
+        .select("check_runs, inference_calls, ceiling");
+      if (updErr) throw usageError("Recording Advisor usage", updErr);
+      if (updated && updated.length > 0) {
+        return {
+          month,
+          used: nextUsed,
+          limit: ceiling,
+          blocked: nextUsed >= ceiling,
+          inferenceCalls: nextInferenceCalls,
+        };
+      }
+      // Another request won the race — re-read and retry.
+      continue;
+    }
+
+    const { error: insErr } = await admin.from("advisor_usage_monthly").insert({
+      workspace_id: sess.wsId,
+      month,
+      check_runs: 1,
+      inference_calls: inference ? 1 : 0,
+      ceiling: limit,
+    });
+    if (insErr) {
+      if (/duplicate/i.test(insErr.message)) continue; // Row appeared — re-read.
+      throw usageError("Recording Advisor usage", insErr);
+    }
+    return {
+      month,
+      used: 1,
+      limit,
+      blocked: 1 >= limit,
+      inferenceCalls: inference ? 1 : 0,
+    };
+  }
+  throw new Error("Could not record the Advisor check — please try again.");
+}
+
+/**
+ * Increments only `inference_calls` for a model call whose Advisor use
+ * was already reserved by takeAdvisorUse. Estimate review uses this so
+ * one issued estimate counts as one check run and one model call, never
+ * as two check runs.
+ */
+export async function markAdvisorInferenceCall(
   admin: SupabaseClient,
   sess: Sess,
 ): Promise<AdvisorUsage> {
   const month = currentMonthPrefix();
   const limit = advisorMonthlyCeiling();
+
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await loadRow(admin, sess.wsId, month);
-    if (row) {
-      const used = row.check_runs ?? 0;
-      const ceiling = row.ceiling ?? limit;
-      if (used >= ceiling) {
-        throw new AdvisorLimitError(used, ceiling);
-      }
-      const { data: updated, error: updErr } = await admin
-        .from("advisor_usage_monthly")
-        .update({ check_runs: used + 1 })
-        .eq("workspace_id", sess.wsId)
-        .eq("month", month)
-        .eq("check_runs", used)
-        .select("check_runs");
-      if (updErr) throw dbError("Recording Advisor usage", updErr);
-      if (updated && updated.length > 0) {
-        const next = used + 1;
-        return { month, used: next, limit: ceiling, blocked: next >= ceiling };
-      }
-      // Another request won the race — re-read and retry.
-      continue;
+    if (!row) {
+      throw new Error("Advisor usage was not reserved before the model call.");
     }
-    const { error: insErr } = await admin.from("advisor_usage_monthly").insert({
-      workspace_id: sess.wsId,
-      month,
-      check_runs: 1,
-      ceiling: limit,
-    });
-    if (insErr) {
-      if (/duplicate/i.test(insErr.message)) continue; // Row appeared — re-read.
-      throw dbError("Recording Advisor usage", insErr);
+    const used = row.check_runs ?? 0;
+    const inferenceCalls = row.inference_calls ?? 0;
+    const ceiling = row.ceiling ?? limit;
+    const nextInferenceCalls = inferenceCalls + 1;
+    const { data: updated, error: updErr } = await admin
+      .from("advisor_usage_monthly")
+      .update({ inference_calls: nextInferenceCalls })
+      .eq("workspace_id", sess.wsId)
+      .eq("month", month)
+      .eq("inference_calls", inferenceCalls)
+      .select("check_runs, inference_calls, ceiling");
+    if (updErr) throw usageError("Recording Advisor model usage", updErr);
+    if (updated && updated.length > 0) {
+      return {
+        month,
+        used,
+        limit: ceiling,
+        blocked: used >= ceiling,
+        inferenceCalls: nextInferenceCalls,
+      };
     }
-    return { month, used: 1, limit, blocked: 1 >= limit };
   }
-  throw new Error("Could not record the Advisor check — please try again.");
+  throw new Error("Could not record the Advisor model call — please try again.");
 }

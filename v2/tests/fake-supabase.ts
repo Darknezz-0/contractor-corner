@@ -40,6 +40,7 @@ class FakeQuery {
   private filters: { col: string; val: unknown }[] = [];
   private orderCol: string | null = null;
   private orderAsc = true;
+  private limitCount: number | null = null;
   private insertRows: Row[] = [];
   private updateValues: Row = {};
 
@@ -75,6 +76,11 @@ class FakeQuery {
     return this;
   }
 
+  limit(count: number): this {
+    this.limitCount = count;
+    return this;
+  }
+
   private matches(row: Row): boolean {
     return this.filters.every((f) => row[f.col] === f.val);
   }
@@ -90,7 +96,7 @@ class FakeQuery {
         return (av < bv ? -1 : 1) * (this.orderAsc ? 1 : -1);
       });
     }
-    return out;
+    return this.limitCount == null ? out : out.slice(0, this.limitCount);
   }
 
   private run(): { data: Row[] | null; error: { message: string } | null } {

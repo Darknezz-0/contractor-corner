@@ -16,6 +16,7 @@ import {
 } from "@/lib/supabase/server";
 import { monthPrefixChicago, statusLabel, todayStrChicago } from "@/lib/money";
 import { advisorAdapter } from "@/lib/adapters/advisor";
+import { takeAdvisorUse } from "@/lib/advisor/usage";
 import { storageAdapter } from "@/lib/adapters/storage";
 import type { Sess } from "./session";
 import { workspaceFreeJobLimit, workspaceIsPaid } from "./session";
@@ -341,7 +342,24 @@ export async function applyVoiceNote(
   let draftsCreated = 0;
   let aiNote: string | null = null;
   try {
-    const extracted = await advisorAdapter.extractLineItems(transcript);
+    const extracted = await advisorAdapter.extractLineItems(transcript, {
+      beforeModelCall: async () => {
+        const { data: prefs, error: prefsError } = await adminDb()
+          .from("advisor_business_preferences")
+          .select("advisor_enabled")
+          .eq("workspace_id", sess.wsId)
+          .maybeSingle();
+        if (prefsError) return false;
+        if (
+          prefs &&
+          (prefs as { advisor_enabled?: boolean }).advisor_enabled === false
+        ) {
+          return false;
+        }
+        await takeAdvisorUse(adminDb(), sess, { inference: true });
+        return true;
+      },
+    });
     for (const item of extracted.items) {
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,

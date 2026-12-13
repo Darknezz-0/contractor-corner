@@ -7,11 +7,11 @@
 //    five sync in, the sixth is refused with the free-limit message, stays
 //    queued, and applies once the workspace upgrades.
 // 2. Online jobs: saveJob still refuses the sixth job in the month.
-// 3. Advisor: 50 check runs are recorded, the 51st is blocked with a
-//    clear message, nothing is recorded for the blocked run, and the count
-//    survives a fresh client (it lives in the table, not in memory).
-// 4. Advisor: dashboard re-checks neither consume the budget nor run
-//    once the ceiling is reached.
+// 3. Advisor: 50 check runs are recorded; at the ceiling rules still run
+//    without recording another counted use, and the count survives a
+//    fresh client (it lives in the table, not in memory).
+// 4. Advisor: dashboard re-checks never consume the budget, and the
+//    rules-only overrun check still runs at the ceiling.
 
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -35,7 +35,7 @@ mock.module("../lib/supabase/server.ts", {
 const { pushCaptures } = await import("../lib/actions/sync");
 const { saveJob } = await import("../lib/actions/jobs");
 const { runEstimateChecks, runOverrunCheck } = await import("../lib/advisor/checks");
-const { getAdvisorUsage, AdvisorLimitError } = await import("../lib/advisor/usage");
+const { getAdvisorUsage } = await import("../lib/advisor/usage");
 const { currentMonthPrefix } = await import("../lib/db/helpers");
 
 interface World {
@@ -160,7 +160,7 @@ test("online: saveJob still refuses the sixth job in the month", async () => {
   assert.equal(typeof id, "number");
 });
 
-test("advisor: 50 check runs recorded, 51st blocked, count survives a fresh read", async () => {
+test("advisor: 50 check runs recorded, rules still run at ceiling, count survives a fresh read", async () => {
   const { db, fake, sess } = freshWorld();
   const job = db.seed("jobs", {
     workspace_id: 1,
@@ -180,13 +180,11 @@ test("advisor: 50 check runs recorded, 51st blocked, count survives a fresh read
   assert.equal(usage.blocked, true);
 
   const alertsBefore = db.rows("advisor_alerts").length;
-  await assert.rejects(
-    () => runEstimateChecks(sess, jobId, 51, [], 0),
-    (err: unknown) =>
-      err instanceof AdvisorLimitError && /used all 50/.test(err.message),
-  );
-  // The blocked run recorded nothing and raised no alert.
-  assert.equal(db.rows("advisor_alerts").length, alertsBefore);
+  const raisedAtCeiling = await runEstimateChecks(sess, jobId, 51, [], 0);
+  assert.equal(raisedAtCeiling.length, 1);
+  assert.equal(raisedAtCeiling[0].check_type, "missing_material_labour");
+  // The ceiling run recorded no additional counted use.
+  assert.equal(db.rows("advisor_alerts").length, alertsBefore + 1);
   assert.equal(
     (await getAdvisorUsage(fake as unknown as SupabaseClient, sess)).used,
     50,
@@ -199,7 +197,7 @@ test("advisor: 50 check runs recorded, 51st blocked, count survives a fresh read
   assert.equal(again.blocked, true);
 });
 
-test("advisor: dashboard re-checks neither consume the budget nor run when blocked", async () => {
+test("advisor: dashboard re-checks do not consume budget and rules run at ceiling", async () => {
   const { db, fake, sess } = freshWorld();
   const job = db.seed("jobs", {
     workspace_id: 1,
@@ -217,21 +215,44 @@ test("advisor: dashboard re-checks neither consume the budget nor run when block
     0,
   );
 
-  // Fill the budget directly, then the re-check skips and the event path refuses.
+  // Fill the budget directly. Rules still run at the ceiling; no counted
+  // use or model call is added.
   db.seed("advisor_usage_monthly", {
     workspace_id: 1,
     month: currentMonthPrefix(),
     check_runs: 50,
+    inference_calls: 0,
     ceiling: 50,
   });
-  assert.equal(await runOverrunCheck(sess, jobId, { recordUse: false }), null);
+  db.seed("line_items", {
+    workspace_id: 1,
+    job_id: jobId,
+    description: "Approved work",
+    qty: 1,
+    unit_price_cents: 10000,
+    kind: "labor",
+    status: "approved",
+  });
+  db.seed("costs", {
+    workspace_id: 1,
+    job_id: jobId,
+    description: "Logged cost",
+    amount_cents: 10000,
+    kind: "material",
+  });
+  const dashboardAlert = await runOverrunCheck(sess, jobId, {
+    recordUse: false,
+  });
+  assert.equal(dashboardAlert?.check_type, "cost_overrun");
   assert.equal(
     (await getAdvisorUsage(fake as unknown as SupabaseClient, sess)).used,
     50,
   );
-  await assert.rejects(
-    () => runOverrunCheck(sess, jobId),
-    (err: unknown) =>
-      err instanceof AdvisorLimitError && /used all 50/.test(err.message),
+  // Event path also runs rules at the ceiling; the existing open alert is
+  // deduped rather than duplicated.
+  assert.equal(await runOverrunCheck(sess, jobId), null);
+  assert.equal(
+    (await getAdvisorUsage(fake as unknown as SupabaseClient, sess)).used,
+    50,
   );
 });

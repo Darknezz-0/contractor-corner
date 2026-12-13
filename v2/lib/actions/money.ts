@@ -9,7 +9,8 @@
 // - `recordRefund` requires the invoice to be sent, overdue, or paid
 //   (v2 allowed refunding a draft invoice that had payments).
 // - `issueEstimate` runs the Advisor estimate checks against the FROZEN
-//   copy (Phase 1 rules-only). A check failure never blocks issuing.
+//   copy (rules plus optional model feedback). A check failure never
+//   blocks issuing.
 
 "use server";
 
@@ -66,7 +67,7 @@ export async function issueEstimate(input: z.infer<typeof issueEstimateRequest>)
     "estimate_issued",
     `Estimate ${number} issued for ${job.title}: ${dollars(frozen.totalCents)}`,
   );
-  // Advisor Phase 1: run the estimate checks against the FROZEN copy.
+  // Advisor: run rules and optional model feedback on the FROZEN copy.
   try {
     const client = await db();
     const { data: doc } = await client

@@ -65,7 +65,7 @@ export {
 } from "./sync";
 export { getDashboard } from "./dashboard";
 export {
-  getAdvisorPreferences, // NEW — Advisor Phase 1
+  getAdvisorPreferences, // Advisor preferences
   saveAdvisorBusinessPreferences, // NEW
   saveAdvisorAccountPreferences, // NEW
   saveAdvisorQuestionnaire, // NEW

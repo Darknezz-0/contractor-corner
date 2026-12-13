@@ -2,16 +2,12 @@
 
 Next.js App Router + Supabase (Postgres, Auth, Storage) + Stripe TEST
 mode only. Solo-contractor quote-to-cash: estimates, invoices, payments,
-profit per job, offline sync, Advisor (rules-only, Phase 1).
+profit per job, offline sync, Advisor rules plus optional model feedback.
 
-> **Placement note (Worker 3a, 2026-11-21):** this tree was built in a
-> draft directory because the `standalone-v2` checkout tripped an
-> execution-risk check during cloning and no git/build/push commands
-> may run inside that checkout without Rob's explicit go-ahead. These
-> files belong at `v2/` on branch `standalone-v2` in
-> `Darknezz-0/contractor-corner` (replacing nothing — `v2/` currently
-> holds only `docs/`). Do NOT copy `node_modules/` or `.next/` over;
-> do NOT commit any `.env*` file. See "What remains" at the bottom.
+> **Placement note:** this tree belongs at `v2/` on branch
+> `standalone-v2` in `Darknezz-0/contractor-corner`. Do NOT copy
+> `node_modules/` or `.next/` over, and do NOT commit a real `.env.local`
+> file. See "What remains" at the bottom for live blockers.
 
 **No "AI" in user-facing copy anywhere in this backend.** The feature
 is "Advisor", never "AI Advisor". Internal code naming (`ai`, `aiNote`,
@@ -48,7 +44,9 @@ same day: `/sign-in` 200, `/` 307 to sign-in, unauthenticated
 | `STRIPE_WEBHOOK_SECRET` | Yes (billing) | Test webhook secret (`whsec_…`) |
 | `STRIPE_PRICE_ID` | Yes (billing) | Test price id for the $100/mo plan — **not created yet** (see Stripe) |
 | `NEXT_PUBLIC_APP_URL` | Yes | e.g. the Vercel URL of `contractor-corner-v2` |
-| `ADVISOR_MONTHLY_CEILING` | No | Default 50 (Phase 1 makes zero inference calls) |
+| `OPENAI_API_KEY` | No | Server only; fresh separate Advisor key/billing. Blank = rules-only. Never `NEXT_PUBLIC_`, never in chat |
+| `ADVISOR_MODEL` | No | Default `gpt-4o-mini` (currently listed for Rob's key). Change only when the deployed key lists the replacement, e.g. `gpt-6-luna` |
+| `ADVISOR_MONTHLY_CEILING` | No | Default 50. Every model call counts; at the ceiling rules still run and no model call is made |
 | `WORKSPACE_STORAGE_CAP_BYTES` | No | Default 5 GB (5368709120) |
 | `NEXT_PUBLIC_FREE_JOB_LIMIT` | No | Default 5 |
 
@@ -275,10 +273,17 @@ Advisor items. `outstandingCents` counts `sent`/`overdue` balances
 only; `unpaid[]` lists every invoice with balance > 0 and status ≠
 `paid`.
 
-### Advisor Phase 1 — NEW (6 actions)
+### Advisor (6 actions + model feedback)
 
-Rules-only, zero inference calls, zero added running cost. See
-`lib/advisor/checks.ts` for the full behaviour rules.
+Deterministic rules always run. When `OPENAI_API_KEY` is configured on
+the server, Advisor also uses the OpenAI Responses API for field-note
+draft extraction and estimate feedback. Default model: `gpt-4o-mini`
+(the model currently listed for Rob's key); `ADVISOR_MODEL` can switch it
+later only when the deployed Advisor key actually lists the replacement
+model, such as `gpt-6-luna`. Setup shows the configured model honestly,
+or "Rules only — model not connected" when no key is configured. See
+`lib/advisor/model.ts`, `lib/advisor/checks.ts`, and
+`lib/advisor/usage.ts`.
 
 | Action | Input | Output | Gate |
 | --- | --- | --- | --- |
@@ -288,9 +293,18 @@ Rules-only, zero inference calls, zero added running cost. See
 | `saveAdvisorQuestionnaire` | `{checks{5 booleans}, surfacing, proactiveness, margin_floor_percent}` | `{ok}` | owner only; skippable with defaults |
 | `answerAdvisorAlert` | `{alertId, state: reviewed\|accounted_for\|dismissed}` | `{ok, suggestDisableCheck: checkType\|null}` | — (any member; the answer is recorded with who/how) |
 | `listAdvisorAlerts` | `{}` | `{alerts[≤50], advisorEnabled}` | — |
-| `getAdvisorUsage` | `{}` | `{month, used, limit, blocked}` | — (read-only; Setup shows "x of 50 checks used") |
+| `getAdvisorUsage` | `{}` | `{month, used, limit, blocked, inferenceCalls}` | — (read-only; Setup shows "x of 50 checks used") |
 
-**Monthly ceiling (2026-11-27 fix):** one Advisor use = one event-triggered check run (estimate issued, cost recorded). Every use is recorded in `advisor_usage_monthly.check_runs` (migration 0005); at 50 the next run is refused with a plain-language message until the next month. The ceiling applies to free and paid workspaces alike — the paid tier lifts the job limit, not the Advisor ceiling. The dashboard's overrun re-check never consumes the budget and does not run once blocked. See `lib/advisor/usage.ts`.
+**Monthly ceiling:** default 50 Advisor uses per business per month
+(`ADVISOR_MONTHLY_CEILING`). One issued estimate, one cost-recorded check,
+or one model-backed field-note extraction counts as one use in
+`advisor_usage_monthly.check_runs`. Every actual model call also
+increments `inference_calls`; estimate feedback increments
+`inference_calls` without counting a second check run. At the ceiling,
+no model call is made, but rules-only checks and rules-only field-note
+extraction still run and notes/estimates are never blocked. The ceiling
+applies to free and paid workspaces alike. The dashboard overrun re-check
+never consumes the budget. See `lib/advisor/usage.ts`.
 
 The five checks: unpaid invoices (past due + balance > 0, high);
 cost overrun (costs ≥ threshold% of approved quote, high); forgotten
@@ -309,12 +323,25 @@ formula):** low-margin = (estimate total − costs logged so far) /
 estimate total < floor%; it only runs when at least one cost is
 logged — with no costs the margin is undefined, not 100%.
 
-**Extraction fallback:** the Advisor adapter (`lib/adapters/advisor.ts`)
-is rules-only. It extracts one labour item from an hours mention
-("worked 3 hours" → qty 3, price null) and nothing else — no model,
-no network call, no cost. The note is always saved; extraction never
-blocks it. A real inference provider is a Phase 2 swap-in on the same
-interface; do NOT buy or sign up for a service to solve it.
+**Model extraction and estimate feedback:** with a server key configured,
+field notes become structured draft line items through strict JSON-schema
+output validated in code. Drafts always wait for office approval. Prices
+are never invented: a unit price is kept only when that exact cent amount
+was stated in the note; otherwise it is forced to null. When an estimate
+is issued, the model reviews the frozen lines plus job title/description
+and trade for overlooked work, missing materials/labour, forgotten
+expenses, and practical assistance. Useful feedback is stored once per
+frozen document as an `estimate_feedback` Advisor alert (migration 0006)
+with summary, capped suggestions, category, severity, reason, and basis.
+Suggestions are questions/recommendations only; the model cannot change,
+approve, send, invoice, or charge anything, and must not invent prices,
+rates, supplier quotes, permit/code requirements, or job facts.
+
+**Fallbacks:** no key, ceiling reached, Advisor switched off, timeout,
+HTTP error, refusal, or malformed/invalid model output all fall back to
+rules. Rules extraction still handles an hours mention ("worked 3 hours"
+→ qty 3, price null). The note always saves and the estimate always
+issues.
 
 ### Billing — NEW (3 actions; Stripe test mode only)
 
@@ -346,12 +373,13 @@ write one new adapter object, no action or UI changes.
 | Storage (`supabase_storage`) | Supabase Storage, private `job-photos` bucket; `getUrl` mints a 1-hour signed URL | Paths `<workspace_id>/<job_id>/<uuid>.<ext>`; `deletePhoto` removes the object (v2 orphaned it) |
 | Payments (`manual`) | Record-only, `providerRef: null` | Customer card payments are **Stage 4** — do not build them here |
 | SMS (`draft_only`) | Always `delivered: false`, honest "stays a draft" note | Real texting is Stage 4, one provider at a time, with Rob's approval |
-| Advisor (`rules_only`) | Hours-only deterministic extraction; `inferenceAvailable: false` | Inference deferred to Phase 2; never buy/sign up for a service |
+| Advisor (`openai:<model>` when configured, otherwise `rules_only`) | Responses API strict structured output for field-note drafts + estimate feedback; rules fallback always available | Server key only; default `gpt-4o-mini`; `ADVISOR_MODEL` configurable; ceiling + `inference_calls` counting |
 
 Setup's Connected services rows show **human labels** ("Supabase
-Storage", "By hand", "Drafts only", "Built in (rules only)") — the
-raw adapter names are in `getState().providerNames` for debugging
-only and must never be displayed.
+Storage", "By hand", "Drafts only", "Advisor model: GPT-4o mini" when
+configured, or "Rules only — model not connected" when not). Raw adapter
+names are in `getState().providerNames` for debugging only and must
+never be displayed.
 
 ## Stripe test mode
 
@@ -422,30 +450,31 @@ copies them from the v2 artifact into `v2/public/` at push time.
     answer is always recorded on the alert row; the job-event insert
     is skipped silently if the migration's enum lacks the new type.
 
-## What remains (needs a live project + keys to verify)
+## What remains before live use
 
-1. **Place these files into branch `standalone-v2` under `v2/`**
-   (blocked on the execution-risk go-ahead — see top note). No
-   commit was made from this run.
-2. **Supabase project** (Rob): URL + anon key + service-role key via
-   the secure flow; run Worker 2's migrations (`v2/supabase/` — not
-   landed yet at build time); create the private `job-photos` bucket
-   + storage RLS policies; add the `advisor_alert_answered` event
-   type and the optional workspace columns (`free_job_limit`,
-   `is_paid`, storage/Stripe columns) if not already in the
-   migrations.
-3. **Stripe re-auth** (Rob, link above) → create the test product +
-   $100/mo price → `STRIPE_PRICE_ID`; verify Checkout + webhook
-   end-to-end in test mode only (use the Stripe test card
-   4242 4242 4242 4242).
-4. **Live verification** (Worker 4 or a follow-up run): two test
-   accounts, one business, second joins by code as field; full
-   quote-to-cash loop for one job; ledger re-adds; offline job +
-   customer creation + retry idempotency (same `clientId` twice ⇒
-   one row); conflict surfacing + resolution; CSV export; storage
-   quota; RLS spot-checks (second business can't see the first's
-   rows; field can't approve drafts via the API); "AI" string sweep
-   of user-facing copy (must be zero — Research tab is gone).
-5. **Do NOT** deploy anything in this stage (Worker 4), do NOT merge
-   `standalone-v2` into `main`, do NOT touch the v1 demo, do NOT
-   message BTYH.
+The Advisor model code is implemented and tested with mocked fetch only;
+it is **not live yet**. Remaining blockers, in order:
+
+1. **Fresh separate Advisor key/billing:** create the deployed Advisor
+   OpenAI key/billing separately from Muse's ChatGPT connector credit.
+   Put `OPENAI_API_KEY` and `ADVISOR_MODEL=gpt-4o-mini` in Vercel server
+   environment variables. Never put the key in chat, client code, or a
+   `NEXT_PUBLIC_` variable. Switch `ADVISOR_MODEL` to `gpt-6-luna` only
+   if/when the deployed key's model list actually includes it.
+2. **Supabase project:** URL + anon key + service-role key via the secure
+   flow; run migrations `0001`–`0006` in order (0006 adds the
+   `estimate_feedback` alert type); create the private `job-photos`
+   bucket and storage policies.
+3. **Vercel deployment:** re-authorize the Precision Web Concepts team
+   scope, create/deploy `contractor-corner-v2` from branch
+   `standalone-v2` with root directory `v2`, and set all server env vars.
+4. **Stripe re-auth** → create the test product/price → `STRIPE_PRICE_ID`;
+   verify Checkout + webhook in test mode only.
+5. **Email provider** for job-status notifications (free Resend account +
+   server API key via secure flow), then wire/test the adapter.
+6. **Live verification:** two test accounts, one business, second joins by
+   code as field; full quote-to-cash loop; field-note draft extraction;
+   estimate feedback alert; ceiling behavior; offline sync idempotency;
+   RLS spot-checks; user-facing "AI" wording sweep (must be zero).
+7. Do NOT merge `standalone-v2` into `main`, touch the v1 demo, deploy to
+   Cloudflare, or message BTYH without Rob's explicit go-ahead.

@@ -297,8 +297,8 @@ export interface AdvisorUsageMonthlyRow {
   inference_calls: number;
   ceiling: number;
   // Added by migration 0005: check runs used this month (one per
-  // event-triggered Advisor evaluation). Phase 1 rules-only;
-  // inference_calls stays 0 until Phase 2.
+  // event-triggered Advisor evaluation or model-backed field-note
+  // extraction). inference_calls counts actual Advisor model calls.
   check_runs?: number | null;
   created_at: string;
   updated_at: string;

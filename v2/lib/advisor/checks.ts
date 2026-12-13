@@ -1,5 +1,7 @@
-// Advisor Phase 1 — rules-only checks. ZERO inference calls, zero added
-// running cost. All checks are explainable from the job's own figures.
+// Advisor checks — deterministic rules plus optional model estimate
+// feedback when a server model key is configured. Rules always run; the
+// model is an additional, capped suggestion layer and can never change a
+// record.
 //
 // The five checks (ARCHITECTURE.md §10.2):
 //   unpaid_invoices   — invoice past due date with balance > 0 (high)
@@ -40,7 +42,14 @@ import type { Sess } from "@/lib/db/session";
 import type { SnapshotLine } from "@/lib/db/types";
 import { dollars } from "@/lib/money";
 import {
-  getAdvisorUsage,
+  advisorModelConfigured,
+  advisorModelId,
+  reviewEstimateWithModel,
+  type EstimateFeedback,
+} from "@/lib/advisor/model";
+import {
+  AdvisorLimitError,
+  markAdvisorInferenceCall,
   takeAdvisorUse,
 } from "@/lib/advisor/usage";
 
@@ -50,7 +59,8 @@ export type AdvisorCheckType =
   | "forgotten_expenses"
   | "missing_material_labour"
   | "low_margin"
-  | "drafts_waiting";
+  | "drafts_waiting"
+  | "estimate_feedback";
 
 export type AdvisorSeverity = "high" | "medium" | "low";
 export type AlertState = "open" | "reviewed" | "accounted_for" | "dismissed";
@@ -248,13 +258,92 @@ export async function isSuppressed(
 const EXPENSE_WORDS = /disposal|dump|travel|deliver|haul|trip|mileage/i;
 
 /**
+ * Reserves one counted Advisor use when below the ceiling. At the ceiling
+ * (or if usage recording fails) returns false: rules still run, but no
+ * model call may be made.
+ */
+async function reserveAdvisorUse(sess: Sess): Promise<boolean> {
+  try {
+    await takeAdvisorUse(adminDb(), sess);
+    return true;
+  } catch (error) {
+    if (error instanceof AdvisorLimitError) return false;
+    return false;
+  }
+}
+
+async function hasEstimateFeedbackAlert(
+  sess: Sess,
+  jobId: number,
+  documentId: number,
+): Promise<boolean> {
+  const { data, error } = await adminDb()
+    .from("advisor_alerts")
+    .select("id")
+    .eq("workspace_id", sess.wsId)
+    .eq("job_id", jobId)
+    .eq("check_type", "estimate_feedback")
+    .eq("document_id", documentId)
+    .limit(1);
+  if (error) throw dbError("Checking Advisor estimate feedback", error);
+  return Boolean(data && data.length > 0);
+}
+
+async function loadEstimateJobContext(
+  sess: Sess,
+  jobId: number,
+): Promise<{ title: string | null; description: string | null }> {
+  try {
+    const client = await db();
+    const { data, error } = await client
+      .from("jobs")
+      .select("title, description")
+      .eq("id", jobId)
+      .eq("workspace_id", sess.wsId)
+      .maybeSingle();
+    if (error || !data) return { title: null, description: null };
+    const job = data as { title?: unknown; description?: unknown };
+    return {
+      title: typeof job.title === "string" ? job.title : null,
+      description:
+        typeof job.description === "string" ? job.description : null,
+    };
+  } catch {
+    return { title: null, description: null };
+  }
+}
+
+function estimateFeedbackSeverity(
+  feedback: EstimateFeedback,
+): AdvisorSeverity {
+  if (feedback.suggestions.some((s) => s.severity === "high")) return "high";
+  if (feedback.suggestions.some((s) => s.severity === "medium")) return "medium";
+  return "low";
+}
+
+function estimateFeedbackMessage(feedback: EstimateFeedback): string {
+  const suggestions = feedback.suggestions
+    .map(
+      (s, index) =>
+        `${index + 1}) ${s.suggestion} Reason: ${s.reason} Basis: ${s.basis.replace("_", " ")}.`,
+    )
+    .join(" ");
+  return (
+    `Estimate feedback: ${feedback.summary} Suggestions to check: ${suggestions} ` +
+    "Checked: the frozen estimate lines and the job details provided. " +
+    "These are suggestions only — nothing was changed."
+  ).slice(0, 1_800);
+}
+
+/**
  * The three estimate checks, run against the FROZEN copy when an
  * estimate is issued. `lines` and `totalCents` come from the frozen
  * document, never from the live line items (which may change later).
  *
- * Monthly ceiling: this is one Advisor use — it is recorded first, and
- * throws AdvisorLimitError when the workspace already used its 50
- * checks this month (callers log it; the estimate itself still issues).
+ * Monthly ceiling: one issued estimate is one Advisor use. At the
+ * ceiling the rules below still run, but no model call is made. When a
+ * model is configured and this use was counted, one model review may run
+ * and increments `inference_calls` without counting a second check run.
  */
 export async function runEstimateChecks(
   sess: Sess,
@@ -265,7 +354,7 @@ export async function runEstimateChecks(
 ): Promise<AdvisorAlert[]> {
   const prefs = await loadBusinessPrefs(sess);
   if (!prefs.advisor_enabled) return [];
-  await takeAdvisorUse(adminDb(), sess);
+  const usageCounted = await reserveAdvisorUse(sess);
   const raised: AdvisorAlert[] = [];
   const hasMaterial = lines.some((l) => l.kind === "material");
   const hasLabour = lines.some((l) => l.kind === "labor");
@@ -338,6 +427,53 @@ export async function runEstimateChecks(
       }
     }
   }
+
+  const modelFeedbackEnabled =
+    prefs.check_missing_material_labour || prefs.check_forgotten_expenses;
+  if (usageCounted && modelFeedbackEnabled && advisorModelConfigured()) {
+    try {
+      const alreadyReviewed = await hasEstimateFeedbackAlert(
+        sess,
+        jobId,
+        documentId,
+      );
+      if (!alreadyReviewed) {
+        const jobContext = await loadEstimateJobContext(sess, jobId);
+        // Count the actual model call before making it. The check run was
+        // already counted above, so this increments inference_calls only.
+        await markAdvisorInferenceCall(adminDb(), sess);
+        const feedback = await reviewEstimateWithModel({
+          jobTitle: jobContext.title,
+          jobDescription: jobContext.description,
+          trade: sess.workspace.trade,
+          lines,
+          totalCents,
+        });
+        if (feedback && feedback.suggestions.length > 0) {
+          const alert = await raiseAlert(sess, {
+            jobId,
+            checkType: "estimate_feedback",
+            documentId,
+            severity: estimateFeedbackSeverity(feedback),
+            message: estimateFeedbackMessage(feedback),
+            figures: {
+              source: "model",
+              model: advisorModelId(),
+              summary: feedback.summary,
+              suggestions: feedback.suggestions,
+              totalCents,
+              lineCount: lines.length,
+            },
+          });
+          if (alert) raised.push(alert);
+        }
+      }
+    } catch {
+      // Model feedback is advisory only. Rules alerts already raised stay
+      // raised, and issuing the estimate is never blocked by this section.
+    }
+  }
+
   return raised;
 }
 
@@ -345,10 +481,9 @@ export async function runEstimateChecks(
  * The overrun check, run when a cost is recorded (and from the dashboard).
  *
  * Monthly ceiling: with the default `recordUse: true` this is one Advisor
- * use — recorded first, and AdvisorLimitError is thrown at the ceiling
- * (callers log it; the cost itself still saves). The dashboard re-check
- * passes { recordUse: false }: it never consumes the budget, and it does
- * not run at all once the ceiling is reached.
+ * use when below the ceiling. At the ceiling this rules-only check still
+ * runs without consuming another counted use. The dashboard re-check
+ * passes { recordUse: false } and never consumes the budget.
  */
 export async function runOverrunCheck(
   sess: Sess,
@@ -357,10 +492,8 @@ export async function runOverrunCheck(
 ): Promise<AdvisorAlert | null> {
   const prefs = await loadBusinessPrefs(sess);
   if (!prefs.advisor_enabled || !prefs.check_cost_overrun) return null;
-  if (opts?.recordUse === false) {
-    if ((await getAdvisorUsage(adminDb(), sess)).blocked) return null;
-  } else {
-    await takeAdvisorUse(adminDb(), sess);
+  if (opts?.recordUse !== false) {
+    await reserveAdvisorUse(sess);
   }
   const totals = await jobTotals(sess, jobId);
   if (totals.quoteCents <= 0 || totals.costCents <= 0) return null;

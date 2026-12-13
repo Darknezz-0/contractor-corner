@@ -1,60 +1,51 @@
-// Advisor adapter — RULES-ONLY extraction fallback.
+// Advisor adapter — configured model extraction with rules-only fallback.
 //
-// v2's Advisor extracted billable line items from a field-note transcript
-// with the artifact's built-in inference. That inference does not exist
-// in Next.js, and no inference provider is available to this build.
-// Per the spec (ARCHITECTURE.md §8, decision §12.11):
-//   - Ship the rules-only fallback: extraction returns an empty list and
-//     the existing "couldn't be created" note. The note itself is ALWAYS
-//     saved; extraction never blocks saving the note.
-//   - NEVER buy or sign up for a service to solve this. Inference is
-//     deferred to Phase 2, behind the monthly ceiling in
-//     `advisor_usage_monthly`.
-//   - The interface is preserved 1:1 so a real provider can be swapped
-//     in later with no action or UI changes.
+// When `OPENAI_API_KEY` is configured on the server, field-note extraction
+// uses the Advisor model (GPT-4o mini by default; ADVISOR_MODEL can switch it later). Without a key, at the
+// monthly ceiling, or after any model failure, extraction falls back to
+// deterministic rules and the note still saves.
 //
-// Extraction contract (preserved from v2): output is always DRAFTS;
-// drafts never count toward totals; a null price is stored as 0 and the
-// UI shows "no price was stated", forcing a human to set it; the Advisor
-// can never approve, send, invoice, or charge.
-//
-// The rules-only fallback ALSO runs two deterministic extractors that
-// need no model and never invent a price:
-//   - hours: "worked 3 hours" / "3 hrs" -> one labour item, qty = hours,
-//     unitPriceCents null (exactly the v2 prompt's hours-only rule).
-//   - stated prices: "$45 for the faucet" -> one item with that price
-//     ONLY when a dollar amount is attached to a named item in the same
-//     sentence. Anything ambiguous is skipped — under-extraction is
-//     safe, over-extraction is not.
-// When neither rule fires, the result is empty and the caller reports
-// the standard "couldn't be created" note.
+// Extraction contract: output is always DRAFTS; drafts never count toward
+// totals; a null price is stored as 0 and the UI shows "no price was
+// stated", forcing a human to set it; the Advisor can never approve, send,
+// invoice, or charge.
 
-import { z } from "zod";
+import {
+  advisorHumanLabel,
+  advisorModelConfigured,
+  advisorProviderName,
+  extractLineItemsWithModel,
+  type ExtractedItems,
+} from "@/lib/advisor/model";
 
-export const extractedItemsSchema = z.object({
-  items: z.array(
-    z.object({
-      description: z.string(),
-      qty: z.number().positive(),
-      unitPriceCents: z.number().int().min(0).nullable(),
-      kind: z.enum(["labor", "material", "other"]),
-    }),
-  ),
-});
-
-export type ExtractedItems = z.infer<typeof extractedItemsSchema>;
+export {
+  advisorHumanLabel,
+  advisorModelConfigured,
+  advisorModelDisplayName,
+  advisorModelId,
+  advisorProviderName,
+  extractedItemsSchema,
+  type ExtractedItems,
+} from "@/lib/advisor/model";
 
 export interface AdvisorProvider {
   name: string;
-  /** True when a real inference provider backs extraction. False here. */
+  /** True only when a server model key is configured. */
   inferenceAvailable: boolean;
-  extractLineItems(transcript: string): Promise<ExtractedItems>;
+  extractLineItems(
+    transcript: string,
+    options?: {
+      /**
+       * Reserves one monthly Advisor use immediately before a model call.
+       * Return false (or throw) to skip the model and use rules only.
+       */
+      beforeModelCall?: () => Promise<boolean>;
+    },
+  ): Promise<ExtractedItems>;
 }
 
 function extractHoursOnly(transcript: string): ExtractedItems["items"] {
-  const m = transcript.match(
-    /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/i,
-  );
+  const m = transcript.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/i);
   if (!m) return [];
   const hours = Number(m[1]);
   if (!Number.isFinite(hours) || hours <= 0 || hours > 1000) return [];
@@ -68,19 +59,37 @@ function extractHoursOnly(transcript: string): ExtractedItems["items"] {
   ];
 }
 
-const rulesOnlyAdvisor: AdvisorProvider = {
-  name: "rules_only",
-  inferenceAvailable: false,
+function rulesOnlyExtraction(transcript: string): ExtractedItems {
+  // Deterministic rules only. No model call, no network call, no cost.
+  return { items: extractHoursOnly(transcript) };
+}
 
-  async extractLineItems(transcript: string): Promise<ExtractedItems> {
-    // Deterministic rules only. No model call, no network call, no cost.
-    // Hours-without-rate is the one extraction v2's prompt guaranteed;
-    // everything else waits for a real inference provider (Phase 2).
-    return { items: extractHoursOnly(transcript) };
+export const advisorAdapter: AdvisorProvider = {
+  get name() {
+    return advisorProviderName();
+  },
+  get inferenceAvailable() {
+    return advisorModelConfigured();
+  },
+
+  async extractLineItems(transcript, options) {
+    if (!transcript.trim() || !advisorModelConfigured()) {
+      return rulesOnlyExtraction(transcript);
+    }
+
+    if (options?.beforeModelCall) {
+      try {
+        if (!(await options.beforeModelCall())) {
+          return rulesOnlyExtraction(transcript);
+        }
+      } catch {
+        // Ceiling reached or usage could not be recorded: do not spend on
+        // a model call, but still create any rules-only draft.
+        return rulesOnlyExtraction(transcript);
+      }
+    }
+
+    const extracted = await extractLineItemsWithModel(transcript);
+    return extracted ?? rulesOnlyExtraction(transcript);
   },
 };
-
-export const advisorAdapter = rulesOnlyAdvisor;
-
-/** Human label for Setup's Connected services rows (never the raw name). */
-export const ADVISOR_HUMAN_LABEL = "Built in (rules only)";

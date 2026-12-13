@@ -1,4 +1,4 @@
-// Advisor preference + alert actions — Phase 1 (rules-only).
+// Advisor preference + alert actions.
 // New in the standalone (v2 had no preferences, no alerts, no checks).
 //
 // - getAdvisorPreferences: business prefs (office-editable) + the
@@ -216,8 +216,16 @@ export async function answerAdvisorAlert(input: z.infer<typeof answerAlertReques
       console.error("Advisor answer event could not be logged:", e);
     }
   }
+  const disableableChecks: AdvisorCheckType[] = [
+    "forgotten_expenses",
+    "missing_material_labour",
+    "unpaid_invoices",
+    "cost_overrun",
+    "low_margin",
+  ];
   const suggestDisableCheck =
     args.state === "dismissed" &&
+    disableableChecks.includes(alert.check_type) &&
     (await consecutiveDismissals(sess, alert.check_type).catch(() => 0)) >= 3
       ? alert.check_type
       : null;

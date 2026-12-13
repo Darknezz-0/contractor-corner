@@ -1,8 +1,7 @@
-// Advisor Phase 1 (rules-only, no inference) — the one-screen
-// questionnaire shown after business creation, the preferences
-// section in Setup, and the alerts list. No popups anywhere; alerts
-// are answered inline (Review / Already accounted for / Dismiss) and
-// also surface in the Money tab's follow-ups feed.
+// Advisor — the one-screen questionnaire shown after business creation,
+// the preferences section in Setup, and the alerts list. No popups
+// anywhere; alerts are answered inline (Review / Already accounted for /
+// Dismiss) and also surface in the Money tab's follow-ups feed.
 //
 // The feature is "Advisor" everywhere users can see it — never "AI".
 "use client";
@@ -61,6 +60,16 @@ export const DEFAULT_CHECKS: Record<CheckKey, boolean> = {
   unpaid_invoices: true,
   cost_overrun: true,
   low_margin: true,
+};
+
+const ALERT_LABELS: Record<string, string> = {
+  forgotten_expenses: "Forgotten expenses",
+  missing_material_labour: "Estimates with no materials or no labour",
+  unpaid_invoices: "Invoices that haven't been paid",
+  cost_overrun: "Jobs whose costs are running over the quote",
+  low_margin: "Estimates priced below your level",
+  drafts_waiting: "Drafts waiting",
+  estimate_feedback: "Estimate feedback",
 };
 
 // --- One-screen questionnaire (after business creation, creator only) ---
@@ -385,7 +394,7 @@ export function AdvisorAlertsSection({ onOpenJob }: { onOpenJob: (jobId: number)
                   {a.message}
                 </p>
                 <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
-                  {CHECK_DESCRIPTIONS.find((c) => c.key === a.checkType)?.label ?? a.checkType} ·{" "}
+                  {ALERT_LABELS[a.checkType] ?? "Advisor check"} ·{" "}
                   {a.severity} · {new Date(a.createdAt).toLocaleString()} · {a.state}
                 </p>
                 {a.state === "open" && (

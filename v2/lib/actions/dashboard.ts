@@ -1,5 +1,5 @@
 // Dashboard action — the standalone port of v2's §4.10 group, extended
-// with the Advisor Phase 1 feed (ARCHITECTURE.md §10).
+// with the Advisor feed (ARCHITECTURE.md §10).
 //
 // Money board: collected this month (payment rows incl. negative
 // refunds, by paid_date month), still owed (sent/overdue balances
@@ -160,7 +160,7 @@ export async function getDashboard() {
     });
   }
 
-  // ---- Advisor Phase 1 feed (rules-only, master switch respected) ----
+  // ---- Advisor feed (master switch respected) ----
   const advisorOn = await advisorEnabled(sess);
   if (advisorOn) {
     const prefs = await loadBusinessPrefs(sess);

@@ -123,9 +123,11 @@ export function SetupView() {
           note: "Draft-only: texts are written for you to send from your own phone. A texting service can be connected later when the per-text cost makes sense.",
         },
         {
-          label: "Voice-note Advisor",
+          label: "Advisor",
           value: state.providers.ai,
-          note: "Turns field voice notes into draft line items. Drafts always wait for office approval, and prices are never invented.",
+          note: state.advisorModel.configured
+            ? "Estimate feedback and field-note drafts use the configured Advisor model. Drafts always wait for office approval, and prices are never invented."
+            : "Rules-only checks and field-note drafts are active. The Advisor model is not connected yet. Drafts always wait for office approval, and prices are never invented.",
         },
       ]
     : [];
