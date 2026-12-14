@@ -2,9 +2,10 @@
 // v2's §4.5 group.
 //
 // OFFICE GATING (CHANGE from v2 — the gap in INVENTORY.md §10.1.1):
-// - Draft → approved transitions REQUIRE office (saveLineItem). A field
-//   member can still create/edit drafts and approved items directly,
-//   exactly as in v2 — only the approval step is gated.
+// - Approval is office-only end to end: anything a field member adds
+//   (manual form or price book) lands as a draft for office review,
+//   same as voice-note drafts. Field members cannot edit or approve
+//   approved items. Office-added items are approved immediately.
 // - Deleting a line item (draft or approved) REQUIRES office.
 // - Deleting a cost or a photo REQUIRES office in the standalone
 //   (v2 allowed any role; the task brief gates deletes on office).
@@ -52,12 +53,15 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
   const sess = await requireSess();
   const client = await db();
   await getJobRow(sess, args.jobId);
+  // Field-added items always wait for office approval, whatever the
+  // client asked for — the office owns pricing and approval.
+  const status = sess.role === "office" ? args.status : "draft";
   const values = {
     description: args.description.trim(),
     qty: args.qty,
     unit_price_cents: args.unitPriceCents,
     kind: args.kind,
-    status: args.status,
+    status,
   };
   if (args.id != null) {
     const { data: existing, error: exErr } = await client
@@ -68,7 +72,10 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
       .maybeSingle();
     if (exErr) throw dbError("Loading the line item", exErr);
     const before = (existing as LineItemRow | null) ?? null;
-    if (before && before.status === "draft" && args.status === "approved") {
+    if (before && before.status === "approved" && sess.role !== "office") {
+      throw new Error("That item is already approved — ask the office to change it.");
+    }
+    if (before && before.status === "draft" && status === "approved") {
       requireOffice(sess);
     }
     const { error } = await client
@@ -77,12 +84,12 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
       .eq("id", args.id)
       .eq("workspace_id", sess.wsId);
     if (error) throw dbError("Saving the line item", error);
-    if (before && before.status === "draft" && args.status === "approved") {
+    if (before && before.status === "draft" && status === "approved") {
       await logEvent(sess, args.jobId, "item_approved", `Approved: ${values.description}`);
     } else {
       await logEvent(sess, args.jobId, "item_edited", `Item updated: ${values.description}`);
     }
-    return { id: args.id };
+    return { id: args.id, status };
   }
   const { data: inserted, error } = await client
     .from("line_items")
@@ -91,8 +98,15 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
     .single();
   if (error) throw dbError("Saving the line item", error);
   const row = inserted as { id: number };
-  await logEvent(sess, args.jobId, "item_added", `Item added: ${values.description}`);
-  return { id: row.id };
+  await logEvent(
+    sess,
+    args.jobId,
+    "item_added",
+    status === "draft"
+      ? `Draft item sent for office review: ${values.description}`
+      : `Item added: ${values.description}`,
+  );
+  return { id: row.id, status };
 }
 
 const deleteLineItemRequest = z.object({ lineItemId: z.number().int() });
@@ -304,7 +318,8 @@ const addLineItemFromPriceBookRequest = z.object({
 
 /**
  * Adds a quote line item priced from a price-book item, stamped with
- * that book's version. Status: approved immediately. Any role.
+ * that book's version. Office adds are approved immediately; field
+ * adds land as drafts for office review. Any role.
  */
 export async function addLineItemFromPriceBook(
   input: z.infer<typeof addLineItemFromPriceBookRequest>,
@@ -343,13 +358,20 @@ export async function addLineItemFromPriceBook(
       unit_price_cents: pbItem.unit_price_cents,
       kind: pbItem.kind,
       source: "price_book",
-      status: "approved",
+      status: sess.role === "office" ? "approved" : "draft",
       price_book_version: (books as { version?: number } | null)?.version ?? null,
     })
     .select("id")
     .single();
   if (insErr) throw dbError("Adding the item", insErr);
   const row = inserted as { id: number };
-  await logEvent(sess, args.jobId, "item_added", `Item added from price book: ${pbItem.description}`);
-  return { id: row.id };
+  await logEvent(
+    sess,
+    args.jobId,
+    "item_added",
+    sess.role === "office"
+      ? `Item added from price book: ${pbItem.description}`
+      : `Draft item from price book sent for office review: ${pbItem.description}`,
+  );
+  return { id: row.id, status: sess.role === "office" ? "approved" : "draft" };
 }

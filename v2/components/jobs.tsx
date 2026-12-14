@@ -54,10 +54,12 @@ export function PipelineBoard({
   jobs,
   filter,
   onSelect,
+  role,
 }: {
   jobs: Job[];
   filter: string;
   onSelect: (key: string) => void;
+  role: Role;
 }) {
   const rows = PIPELINE_STAGES.map((s) => {
     const inStage = jobs.filter((j) => !j.archived && j.status === s);
@@ -73,7 +75,7 @@ export function PipelineBoard({
     <Card>
       <p className="section-title">Pipeline</p>
       <p className="text-xs muted">
-        Every live job by stage, with the money riding on each stage. Tap a stage to see just
+        Every live job by stage{role === "office" ? ", with the money riding on each stage" : ""}. Tap a stage to see just
         those jobs.
       </p>
       <ul className="list">
@@ -94,9 +96,11 @@ export function PipelineBoard({
                     · {r.count} job{r.count === 1 ? "" : "s"}
                   </span>
                 </span>
-                <span className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
-                  {money(r.value)}
-                </span>
+                {role === "office" && (
+                  <span className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
+                    {money(r.value)}
+                  </span>
+                )}
               </span>
               <span aria-hidden className="pipe-bar">
                 <span
@@ -246,8 +250,8 @@ export function JobsView() {
 
   return (
     <div>
-      {dash.data && <MoneyBoard dash={dash.data} />}
-      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} />}
+      {role === "office" && dash.data && <MoneyBoard dash={dash.data} />}
+      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={role} />}
       {state && (
         <p className="mt-2 text-xs muted">
           {state.jobsThisMonth} of {state.freeJobLimit} free jobs used this month.
@@ -360,11 +364,11 @@ export function JobsView() {
                     {j.archived ? " · Archived" : ""}
                   </p>
                   <div className="mt-2 row-wrap text-sm" style={{ gap: "0.25rem 1rem" }}>
-                    <span>
-                      Quote <strong>{money(j.quoteCents)}</strong>
-                    </span>
                     {role === "office" && (
                       <>
+                        <span>
+                          Quote <strong>{money(j.quoteCents)}</strong>
+                        </span>
                         <span>
                           Costs <strong>{money(j.costCents)}</strong>
                         </span>
@@ -380,16 +384,22 @@ export function JobsView() {
                     )}
                   </div>
                 </button>
-                {role === "field" && j.status === "scheduled" && (
-                  <div className="mt-2">
-                    <PrimaryBtn onClick={() => void quickStatus(j, "in_progress")}>Start job</PrimaryBtn>
-                  </div>
-                )}
-                {role === "field" && j.status === "in_progress" && (
-                  <div className="mt-2">
-                    <PrimaryBtn onClick={() => void quickStatus(j, "done")}>Mark done</PrimaryBtn>
-                  </div>
-                )}
+                <div className="mt-2 row-wrap">
+                  {!j.archived && (
+                    <PrimaryBtn
+                      ariaLabel={`Start estimate for ${j.title}`}
+                      onClick={() => router.push(`/jobs/${j.id}?section=estimate`)}
+                    >
+                      Estimate
+                    </PrimaryBtn>
+                  )}
+                  {role === "field" && j.status === "scheduled" && (
+                    <GhostBtn onClick={() => void quickStatus(j, "in_progress")}>Start job</GhostBtn>
+                  )}
+                  {role === "field" && j.status === "in_progress" && (
+                    <GhostBtn onClick={() => void quickStatus(j, "done")}>Mark done</GhostBtn>
+                  )}
+                </div>
               </Card>
             </li>
           ))}
