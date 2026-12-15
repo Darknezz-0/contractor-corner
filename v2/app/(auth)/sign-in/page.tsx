@@ -66,30 +66,35 @@ export default async function SignInPage({
             Sign in
           </button>
         </form>
-        <form
-          className="auth-form"
-          action={async (formData: FormData) => {
-            "use server";
-            await resendConfirmation({ email: String(formData.get("resendEmail") ?? "") });
-          }}
-        >
-          <div className="auth-field">
-            <label className="label" htmlFor="resendEmail">
-              Didn&apos;t get the confirmation email?
-            </label>
-            <input
-              className="input auth-input"
-              id="resendEmail"
-              name="resendEmail"
-              type="email"
-              autoComplete="email"
-              placeholder="Your email"
-            />
-          </div>
-          <button type="submit" className="btn-accent auth-submit">
-            Resend confirmation email
-          </button>
-        </form>
+        <details className="auth-resend">
+          <summary>
+            Didn&apos;t get the confirmation email?{" "}
+            <span className="auth-resend-link">Resend</span>
+          </summary>
+          <form
+            className="auth-resend-form"
+            action={async (formData: FormData) => {
+              "use server";
+              await resendConfirmation({ email: String(formData.get("resendEmail") ?? "") });
+            }}
+          >
+            <div className="auth-field">
+              <label className="label" htmlFor="resendEmail">Email</label>
+              <input
+                className="input auth-input"
+                id="resendEmail"
+                name="resendEmail"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="Your email"
+              />
+            </div>
+            <button type="submit" className="btn-ghost auth-resend-submit">
+              Resend confirmation email
+            </button>
+          </form>
+        </details>
         <p className="auth-switch">
           New here? <Link href="/sign-up">Create an account</Link>
         </p>
