@@ -1,4 +1,6 @@
-# Contractor Corner v2 — Backend
+# Field-N-Desk v2 — Backend
+
+Formerly Contractor Corner (renamed Dec 15, 2026; fieldndesk.com not yet bought).
 
 Next.js App Router + Supabase (Postgres, Auth, Storage) + Stripe TEST
 mode only. Solo-contractor quote-to-cash: estimates, invoices, payments,
@@ -384,7 +386,7 @@ never be displayed.
 ## Stripe test mode
 
 - Scope: **the contractor's own subscription only** — product
-  "Contractor Corner", one recurring test price of **$100/mo** (the
+  "Field-N-Desk", one recurring test price of **$100/mo** (the
   BTYH plan figure — Rob's plan, not a price Cherylene agreed to).
   Customer card payments are Stage 4.
 - `lib/stripe/client.ts` **refuses `sk_live_` / `pk_live_` at first

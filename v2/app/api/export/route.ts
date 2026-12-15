@@ -1,6 +1,6 @@
 // GET /api/export?kind=customers|jobs|money — downloads one of the
 // three CSVs from exportData (office only). Content-Disposition makes
-// the browser save it as contractor-corner-<kind>-<date>.csv.
+// the browser save it as field-n-desk-<kind>-<date>.csv.
 
 import { NextResponse } from "next/server";
 import { exportData } from "@/lib/actions/money";
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="contractor-corner-${kind}-${date}.csv"`,
+        "Content-Disposition": `attachment; filename="field-n-desk-${kind}-${date}.csv"`,
       },
     });
   } catch (e) {

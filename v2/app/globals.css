@@ -1,4 +1,4 @@
-/* Contractor Corner — black / silver / gold, matching the logo.
+/* Field-N-Desk — black / silver / gold, matching the logo.
    Ported from the v2 client theme.css. One palette in both system
    modes; no green/blue/purple anywhere. Silver carries everyday chrome
    (text, borders, work states); gold is the action and money color
@@ -53,7 +53,7 @@ img { max-width: 100%; }
 .text-sm { font-size: 0.875rem; } .text-xs { font-size: 0.75rem; }
 
 /* Metallic finishes sampled from the logo artwork. Silver gradient text
-   echoes the CONTRACTOR lettering; the gold gradient fills primary
+   echoes the FIELD lettering; the gold gradient fills primary
    buttons like the logo's gold C. */
 .text-metal-silver {
   background: linear-gradient(180deg, #ffffff 0%, #d9dadb 38%, #8f9296 55%, #e6e7e8 78%, #b9bbbe 100%);

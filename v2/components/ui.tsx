@@ -14,7 +14,7 @@ export function CCMark({ size = 40 }: { size?: number }) {
   return (
     <img
       src="/logo-mark.svg"
-      alt="Contractor Corner logo mark — silver and gold interlocked C's with a roofline and hammer"
+      alt="Field-N-Desk logo mark — silver and gold interlocked C's with a roofline and hammer"
       className="logo-mark"
       style={{ height: size }}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
@@ -26,7 +26,7 @@ export function LogoFull({ className = "" }: { className?: string }) {
   return (
     <img
       src="/logo-full.svg"
-      alt="Contractor Corner — silver and gold interlocked C's forming a house roofline with a hammer"
+      alt="Field-N-Desk — silver and gold interlocked C's forming a house roofline with a hammer"
       className={`logo-full ${className}`}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
     />

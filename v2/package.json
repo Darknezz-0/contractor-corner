@@ -8,7 +8,7 @@
     "stripe": "^18.3.0",
     "zod": "^3.25.0"
   },
-  "description": "Contractor Corner standalone backend — Next.js App Router + Supabase + Stripe test mode. Solo-contractor quote-to-cash. Vercel only.",
+  "description": "Field-N-Desk standalone backend — Next.js App Router + Supabase + Stripe test mode. Solo-contractor quote-to-cash. Vercel only.",
   "devDependencies": {
     "@types/node": "^24.19.4",
     "@types/react": "^19.1.0",

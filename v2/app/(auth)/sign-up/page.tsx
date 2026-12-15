@@ -11,8 +11,7 @@ export default function SignUpPage() {
       <div className="auth-card">
         <LogoFull className="auth-logo" />
         <h1 className="auth-title">
-          <span className="text-metal-silver">Contractor</span>{" "}
-          <span className="gold-text">Corner</span>
+          <span className="text-metal-silver">Field</span><span className="gold-text">-N-</span><span className="text-metal-silver">Desk</span>
         </h1>
         <p className="auth-subtitle">
           Create your account. If email confirmation is turned on for this

@@ -94,9 +94,9 @@ export function SetupView() {
     try {
       const r = await exportData();
       const stamp = todayStr();
-      downloadTextFile(`contractor-corner-customers-${stamp}.csv`, r.customersCsv);
-      downloadTextFile(`contractor-corner-jobs-${stamp}.csv`, r.jobsCsv);
-      downloadTextFile(`contractor-corner-money-${stamp}.csv`, r.moneyCsv);
+      downloadTextFile(`field-n-desk-customers-${stamp}.csv`, r.customersCsv);
+      downloadTextFile(`field-n-desk-jobs-${stamp}.csv`, r.jobsCsv);
+      downloadTextFile(`field-n-desk-money-${stamp}.csv`, r.moneyCsv);
       setExportNote("Three spreadsheets downloaded: customers, jobs, and the money ledger.");
     } catch (e) {
       setError(errText(e));
