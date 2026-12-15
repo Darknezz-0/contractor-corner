@@ -80,7 +80,7 @@ export function CustomersView() {
                 <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
                   {String(c.payload.name ?? "Customer")}
                 </p>
-                <p className="mt-1 text-sm gold-text" style={{ fontWeight: 600, margin: 0 }}>
+                <p className="mt-1 text-sm accent-text" style={{ fontWeight: 600, margin: 0 }}>
                   On this phone — waiting to sync
                 </p>
               </Card>

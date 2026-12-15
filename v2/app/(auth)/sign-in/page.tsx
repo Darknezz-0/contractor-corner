@@ -14,9 +14,7 @@ export default async function SignInPage({
     <main className="auth-page">
       <div className="auth-card">
         <LogoFull className="auth-logo" />
-        <h1 className="auth-title">
-          <span className="text-metal-silver">Field</span><span className="gold-text">-N-</span><span className="text-metal-silver">Desk</span>
-        </h1>
+        <h1 className="sr-only">Field-N-Desk</h1>
         <p className="auth-subtitle">Sign in to your business.</p>
         {params.error ? (
           <p className="err-box auth-error" role="alert">
@@ -57,7 +55,7 @@ export default async function SignInPage({
               placeholder="Your password"
             />
           </div>
-          <button type="submit" className="btn-gold btn-metal-gold auth-submit">
+          <button type="submit" className="btn-accent btn-metal-accent auth-submit">
             Sign in
           </button>
         </form>

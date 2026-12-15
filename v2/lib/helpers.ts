@@ -15,16 +15,16 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
 };
 
 // Status dots stay inside the logo palette: silver shades for work
-// states, gold shades for money states, one muted brick for cancelled.
+// states, red shades for money states, gray for cancelled.
 export const STATUS_DOT: Record<JobStatus, string> = {
   lead: "#8a8781",
   quoted: "#d8d5cf",
-  scheduled: "#b08d3e",
-  in_progress: "#d9a441",
+  scheduled: "#a31621",
+  in_progress: "#e01e2b",
   done: "#ece9e2",
-  invoiced: "#cd8a2d",
-  paid: "#f2c14e",
-  cancelled: "#b85c4e",
+  invoiced: "#ff5a5f",
+  paid: "#ff3348",
+  cancelled: "#6b6660",
 };
 
 export function money(cents: number): string {

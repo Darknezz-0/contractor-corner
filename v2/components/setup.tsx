@@ -205,7 +205,7 @@ export function SetupView() {
               </div>
               <div className="row-wrap">
                 <PrimaryBtn submit ariaLabel="Save business details">Save</PrimaryBtn>
-                {saved && <span className="text-sm gold-text">Saved ✓</span>}
+                {saved && <span className="text-sm accent-text">Saved ✓</span>}
               </div>
             </form>
           ) : (
@@ -338,7 +338,7 @@ export function SetupView() {
                   <span className="muted">
                     {r.kind.replace("_", " ")} · {new Date(r.createdAt).toLocaleString()}
                   </span>
-                  <span style={{ color: r.status === "failed" ? "var(--red)" : "var(--gold)" }}>
+                  <span style={{ color: r.status === "failed" ? "var(--red)" : "var(--accent)" }}>
                     {r.status}
                     {r.error ? ` — ${r.error}` : ""}
                   </span>

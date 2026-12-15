@@ -390,7 +390,7 @@ export function AdvisorAlertsSection({ onOpenJob }: { onOpenJob: (jobId: number)
             <li key={a.id}>
               <Card className={`alert-card ${a.severity === "high" ? "high" : "medium"}`}>
                 <p className="text-sm" style={{ margin: 0 }}>
-                  <strong className="gold-text">Advisor: </strong>
+                  <strong className="accent-text">Advisor: </strong>
                   {a.message}
                 </p>
                 <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>

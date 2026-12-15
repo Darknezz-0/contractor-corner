@@ -1,5 +1,5 @@
 // Small UI atoms shared by every tab. Ported from the v2 client
-// (App.tsx) with the same copy, same black/silver/gold palette, and
+// (App.tsx) with the same copy, same black/silver/red palette, and
 // plain CSS classes (this app has no Tailwind) instead of utilities.
 "use client";
 
@@ -7,14 +7,16 @@ import type { CSSProperties, ReactNode } from "react";
 import { STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
 import type { JobStatus } from "@/lib/types";
 
-// Brand: the official logo — silver & gold interlocked C's with the
-// roofline and hammer on black. logo-mark is the C's-and-hammer crop
-// for tight spaces (header); logo-full is the complete lockup.
+// Brand: the official FND logo — silver F and D, red N, roofline
+// over the top, on black. logo-mark is the FND-and-roofline crop for
+// tight spaces (header); logo-full is the complete lockup with the
+// name and tagline. Both SVGs wrap an optimized WebP (data URI) so
+// they can ship through the text-only push route.
 export function CCMark({ size = 40 }: { size?: number }) {
   return (
     <img
       src="/logo-mark.svg"
-      alt="Field-N-Desk logo mark — silver and gold interlocked C's with a roofline and hammer"
+      alt="Field-N-Desk FND logo mark"
       className="logo-mark"
       style={{ height: size }}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
@@ -26,7 +28,7 @@ export function LogoFull({ className = "" }: { className?: string }) {
   return (
     <img
       src="/logo-full.svg"
-      alt="Field-N-Desk — silver and gold interlocked C's forming a house roofline with a hammer"
+      alt="Field-N-Desk — Plan, Estimate, Invoice, Grow"
       className={`logo-full ${className}`}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
     />
@@ -91,7 +93,7 @@ export function PrimaryBtn({
       aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
-      className="btn-gold btn-metal-gold"
+      className="btn-accent btn-metal-accent"
     >
       {children}
     </button>
@@ -124,7 +126,7 @@ export function GhostBtn({
 
 // Secondary action used only inside the Getting Started checklist. It
 // must read clearly as a tappable button, but stay visually quieter
-// than the solid gold PrimaryBtn (the main "+ New job" action).
+// than the solid red PrimaryBtn (the main "+ New job" action).
 export function ChecklistBtn({
   children,
   onClick,

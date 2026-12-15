@@ -19,9 +19,9 @@ import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
 
 export function MoneyBoard({ dash }: { dash: Dashboard }) {
   const cells: { label: string; value: number; tone?: string }[] = [
-    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--gold)" },
+    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--accent)" },
     { label: "Still owed", value: dash.outstandingCents },
-    { label: "Profit this month", value: dash.profitMonthCents, tone: "var(--gold)" },
+    { label: "Profit this month", value: dash.profitMonthCents, tone: "var(--accent)" },
   ];
   return (
     <div className="money-board">
@@ -297,7 +297,7 @@ export function JobsView() {
                 <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
                   {String(c.payload.title ?? "New job")}
                 </p>
-                <p className="mt-1 text-sm gold-text" style={{ fontWeight: 600, margin: 0 }}>
+                <p className="mt-1 text-sm accent-text" style={{ fontWeight: 600, margin: 0 }}>
                   On this phone — waiting to sync
                 </p>
               </Card>
@@ -373,12 +373,12 @@ export function JobsView() {
                           Costs <strong>{money(j.costCents)}</strong>
                         </span>
                         <span>
-                          Profit <strong className="gold-text">{money(j.profitCents)}</strong>
+                          Profit <strong className="accent-text">{money(j.profitCents)}</strong>
                         </span>
                       </>
                     )}
                     {j.draftCount > 0 && (
-                      <span className="gold-text" style={{ fontWeight: 600 }}>
+                      <span className="accent-text" style={{ fontWeight: 600 }}>
                         {j.draftCount} draft{j.draftCount === 1 ? "" : "s"} to review
                       </span>
                     )}

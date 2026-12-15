@@ -110,7 +110,7 @@ function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
           <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>{money(invoiced)}</p>
         </div>
         <div aria-hidden className="bar">
-          <span className="btn-metal-gold" style={{ width: `${pctOf(collected, invoiced)}%` }} />
+          <span className="btn-metal-accent" style={{ width: `${pctOf(collected, invoiced)}%` }} />
         </div>
         <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
           {invoiced > 0
@@ -120,7 +120,7 @@ function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
       </div>
       <div className="mt-3 row-wrap text-sm" style={{ gap: "0.25rem 1rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
         <span>
-          Collected <strong className="gold-text">{money(collected)}</strong>
+          Collected <strong className="accent-text">{money(collected)}</strong>
         </span>
         {role === "office" && (
           <>
@@ -128,7 +128,7 @@ function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
               Costs <strong>{money(data.totals.costCents)}</strong>
             </span>
             <span>
-              Profit <strong className="gold-text">{money(data.totals.profitCents)}</strong>
+              Profit <strong className="accent-text">{money(data.totals.profitCents)}</strong>
             </span>
             {margin !== null && (
               <span>
@@ -266,7 +266,7 @@ export function JobDetail({
         </div>
       </nav>
 
-      <Card className="card-gold-border">
+      <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Next step</p>
         <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role)}</p>
         {!j.archived && (
@@ -461,7 +461,7 @@ function QuoteSection({
     <Section title="Estimate">
       <ErrBox error={error} />
       {notice && <p className="notice" style={{ marginBottom: "0.5rem" }}>{notice}</p>}
-      <Card className="card-gold-border">
+      <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
         <p className="mt-1 text-sm muted">
           Tap your keyboard&apos;s mic and walk the job out loud: what needs doing, sizes,
@@ -502,7 +502,7 @@ function QuoteSection({
         </p>
       </Card>
       {drafts.length > 0 && (
-        <div className="card card-gold-border" style={{ marginBottom: "0.75rem" }}>
+        <div className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
           <p className="section-title" style={{ fontSize: "1rem" }}>Draft items — office review</p>
           <p className="text-xs muted">
             Drafted from field notes, the price book, or added by the field crew. Lines
@@ -1301,7 +1301,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                       </p>
                       <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                         Paid {money(inv.paidCents)} · Balance{" "}
-                        <strong className="gold-text">{money(balance)}</strong>
+                        <strong className="accent-text">{money(balance)}</strong>
                         {inv.issuedDate ? ` · Issued ${inv.issuedDate}` : ""}
                         {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
                       </p>

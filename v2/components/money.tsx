@@ -68,7 +68,7 @@ export function AnswerAlertButtons({
   if (done) {
     return (
       <div className="mt-2">
-        <p className="text-sm gold-text" style={{ margin: 0 }}>{done}</p>
+        <p className="text-sm accent-text" style={{ margin: 0 }}>{done}</p>
         {suggestOff && (
           <p className="mt-1 text-xs muted" style={{ margin: "0.25rem 0 0" }}>
             You&apos;ve dismissed {CHECK_LABEL[checkType] ?? "this kind of check"} three times in a
@@ -131,7 +131,7 @@ export function MoneyView() {
               <li key={`${f.kind}-${f.jobId ?? "none"}-${i}`}>
                 <Card className={f.advisor ? "alert-card" : ""}>
                   <p className="text-sm" style={{ margin: 0 }}>
-                    {f.advisor && <strong className="gold-text">Advisor: </strong>}
+                    {f.advisor && <strong className="accent-text">Advisor: </strong>}
                     {f.text}
                   </p>
                   {f.advisor && f.alertId != null && (
@@ -187,7 +187,7 @@ export function MoneyView() {
                     </p>
                   </div>
                   <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
-                    <p className="font-display gold-text" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
+                    <p className="font-display accent-text" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
                       {money(u.balanceCents)}
                     </p>
                     <GhostBtn ariaLabel={`Open job ${u.jobTitle}`} onClick={() => router.push(`/jobs/${u.jobId}`)}>
@@ -236,7 +236,7 @@ export function MoneyView() {
                 </div>
                 <p
                   className="font-display"
-                  style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0, color: l.amountCents >= 0 ? "var(--gold)" : "var(--red)" }}
+                  style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0, color: l.amountCents >= 0 ? "var(--accent)" : "var(--red)" }}
                 >
                   {l.amountCents >= 0 ? "+" : "−"}
                   {money(Math.abs(l.amountCents))}

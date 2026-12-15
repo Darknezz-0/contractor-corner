@@ -78,7 +78,7 @@ function ShellInner({
                 router.push("/setup");
               }}
               aria-label={`${pendingCount} captures waiting to sync — open sync status`}
-              className="cc-sync-badge btn-metal-gold"
+              className="cc-sync-badge btn-metal-accent"
             >
               {pendingCount} to sync
             </button>

@@ -164,7 +164,7 @@ export function PricesView() {
                         <strong>v{v.version}</strong> · {v.name}
                       </p>
                       {v.isActive ? (
-                        <span className="pill-gold btn-metal-gold">Active</span>
+                        <span className="pill-accent btn-metal-accent">Active</span>
                       ) : (
                         <span className="text-xs muted">{new Date(v.createdAt).toLocaleDateString()}</span>
                       )}
