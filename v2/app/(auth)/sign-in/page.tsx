@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { signIn } from "@/lib/actions/auth";
+import { resendConfirmation, signIn } from "@/lib/actions/auth";
 import { LogoFull } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
 }) {
   const params = await searchParams;
   return (
@@ -16,9 +16,16 @@ export default async function SignInPage({
         <LogoFull className="auth-logo" />
         <h1 className="sr-only">Field-N-Desk</h1>
         <p className="auth-subtitle">Sign in to your business.</p>
+        {params.notice ? (
+          <p className="err-box auth-error" role="status">
+            {params.notice}
+          </p>
+        ) : null}
         {params.error ? (
           <p className="err-box auth-error" role="alert">
-            That sign-in didn&apos;t work — please try again.
+            {params.error === "callback"
+              ? "That confirmation link didn't work — it may have expired. Sign in, or create the account again to get a fresh link."
+              : params.error}
           </p>
         ) : null}
         <form
@@ -57,6 +64,30 @@ export default async function SignInPage({
           </div>
           <button type="submit" className="btn-accent btn-metal-accent auth-submit">
             Sign in
+          </button>
+        </form>
+        <form
+          className="auth-form"
+          action={async (formData: FormData) => {
+            "use server";
+            await resendConfirmation({ email: String(formData.get("resendEmail") ?? "") });
+          }}
+        >
+          <div className="auth-field">
+            <label className="label" htmlFor="resendEmail">
+              Didn&apos;t get the confirmation email?
+            </label>
+            <input
+              className="input auth-input"
+              id="resendEmail"
+              name="resendEmail"
+              type="email"
+              autoComplete="email"
+              placeholder="Your email"
+            />
+          </div>
+          <button type="submit" className="btn-accent auth-submit">
+            Resend confirmation email
           </button>
         </form>
         <p className="auth-switch">

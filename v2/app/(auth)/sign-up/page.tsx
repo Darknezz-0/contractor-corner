@@ -1,11 +1,15 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { signUp } from "@/lib/actions/auth";
 import { LogoFull } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export default function SignUpPage() {
+export default async function SignUpPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const params = await searchParams;
   return (
     <main className="auth-page">
       <div className="auth-card">
@@ -15,6 +19,11 @@ export default function SignUpPage() {
           Create your account. If email confirmation is turned on for this
           project, check your inbox after signing up.
         </p>
+        {params.error ? (
+          <p className="err-box auth-error" role="alert">
+            {params.error}
+          </p>
+        ) : null}
         <form
           className="auth-form"
           action={async (formData: FormData) => {
@@ -24,7 +33,6 @@ export default function SignUpPage() {
               password: String(formData.get("password") ?? ""),
               displayName: String(formData.get("displayName") ?? ""),
             });
-            redirect("/onboarding");
           }}
         >
           <div className="auth-field">

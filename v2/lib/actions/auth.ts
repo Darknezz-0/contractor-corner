@@ -1,50 +1,98 @@
 // Supabase Auth actions — email + password only in this stage.
 // No other provider. The auth pages call these; the (auth)/callback
 // route handles the email-confirmation / OAuth code exchange.
+//
+// IMPORTANT: auth failures must NEVER throw out of these actions.
+// They are called from plain <form action={...}> server actions, so a
+// thrown Error becomes Next's "Application error: a server-side
+// exception has occurred" page (seen live Dec 15, 2026, when an
+// unconfirmed-email sign-in crashed instead of explaining itself).
+// Every failure redirects back to the form with ?error=<message>.
 
 "use server";
 
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { appUrl } from "@/lib/env";
 
 const emailPasswordRequest = z.object({
   email: z.string().email().max(120),
-  password: z.string().min(8).max(128),
+  // Sign-in must accept any non-empty password attempt; the 8+ rule
+  // is enforced by the sign-up form + Supabase, not by crashing here.
+  password: z.string().min(1).max(200),
   displayName: z.string().min(1).max(80).optional(),
 });
 
 function authErrorMessage(message: string): string {
+  const m = (message || "").toLowerCase();
+  if (m.includes("email not confirmed")) {
+    return "Your email isn't confirmed yet. Open the confirmation email we sent you, tap the link, then sign in. Check spam if you don't see it.";
+  }
+  if (m.includes("invalid login credentials")) {
+    return "That email and password don't match an account. Check both and try again — or create an account if you're new.";
+  }
+  if (m.includes("already registered") || m.includes("already exists")) {
+    return "An account with that email already exists. Sign in instead.";
+  }
+  if (m.includes("rate limit") || m.includes("too many")) {
+    return "Too many tries just now. Wait a few minutes and try again.";
+  }
+  if (m.includes("password")) {
+    return "That password doesn't meet the requirements — use at least 8 characters.";
+  }
   // Keep Supabase's message when it is already plain language; never
   // leak anything that looks like a key or token.
   return message || "Something went wrong signing in — please try again.";
 }
 
-/** Creates the Auth user. The `accounts` row is made by createAccount. */
+function fail(path: "/sign-in" | "/sign-up", message: string): never {
+  redirect(`${path}?error=${encodeURIComponent(authErrorMessage(message))}`);
+}
+
+/**
+ * Creates the Auth user. The `accounts` row is made by createAccount.
+ * When email confirmation is required there is no session yet, so we
+ * send the user to sign-in with a "check your email" notice instead
+ * of onboarding (which would bounce them straight back out).
+ */
 export async function signUp(input: z.infer<typeof emailPasswordRequest>) {
-  const args = emailPasswordRequest.parse(input);
+  const parsed = emailPasswordRequest.safeParse(input);
+  if (!parsed.success) fail("/sign-up", "Check your name, email, and password and try again.");
+  const args = parsed.data;
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email: args.email.trim().toLowerCase(),
     password: args.password,
     options: {
       data: { display_name: args.displayName?.trim() ?? "" },
+      emailRedirectTo: `${appUrl()}/callback`,
     },
   });
-  if (error) throw new Error(authErrorMessage(error.message));
-  return { ok: true as const };
+  if (error) fail("/sign-up", error.message);
+  if (!data.session) {
+    redirect(
+      `/sign-in?notice=${encodeURIComponent(
+        "Account created. We sent a confirmation email — tap the link in it, then sign in here.",
+      )}`,
+    );
+  }
+  redirect("/onboarding");
 }
 
 /** Signs in with email + password, then goes to the app shell. */
 export async function signIn(input: z.infer<typeof emailPasswordRequest>) {
-  const args = emailPasswordRequest.parse(input);
+  const parsed = emailPasswordRequest.safeParse(input);
+  if (!parsed.success) fail("/sign-in", "Enter your email and password and try again.");
+  const args = parsed.data;
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.auth.signInWithPassword({
     email: args.email.trim().toLowerCase(),
     password: args.password,
   });
-  if (error) throw new Error(authErrorMessage(error.message));
-  redirect("/jobs");
+  if (error) fail("/sign-in", error.message);
+  // Root routes by stage: ready → /jobs, no business → /onboarding.
+  redirect("/");
 }
 
 /** Signs out and returns to the sign-in page. */
@@ -52,4 +100,22 @@ export async function signOut() {
   const supabase = await createServerSupabaseClient();
   await supabase.auth.signOut();
   redirect("/sign-in");
+}
+
+/** Re-sends the confirmation email for an unconfirmed account. */
+export async function resendConfirmation(input: { email: string }) {
+  const email = (input.email ?? "").trim().toLowerCase();
+  if (!email.includes("@")) fail("/sign-in", "Enter your email above first, then tap resend.");
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: `${appUrl()}/callback` },
+  });
+  if (error) fail("/sign-in", error.message);
+  redirect(
+    `/sign-in?notice=${encodeURIComponent(
+      "Confirmation email sent again — tap the link in the newest one, then sign in.",
+    )}`,
+  );
 }
