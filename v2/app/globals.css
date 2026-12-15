@@ -339,3 +339,60 @@ img { max-width: 100%; }
 .auth-wrap { max-width: 36rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .auth-wrap main, .cc-main main { max-width: none; margin: 0; padding: 0; }
 main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+
+/* --- Auth (sign-in / sign-up) --- */
+.auth-page {
+  min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 1.25rem 1rem 2rem;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(217, 164, 65, 0.14), transparent 65%),
+    var(--bg);
+}
+.auth-card {
+  width: 100%; max-width: 26rem;
+  background: linear-gradient(180deg, var(--surface2), var(--surface) 55%);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--gold);
+  border-radius: 14px;
+  padding: 1.5rem 1.25rem 1.75rem;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.auth-logo { display: block; width: 100%; height: auto; border-radius: 10px; }
+.auth-title {
+  font-family: var(--font-display);
+  font-size: 2.25rem; line-height: 1.05; font-weight: 700;
+  letter-spacing: 0.02em; text-transform: uppercase;
+  text-align: center; margin: 1.1rem 0 0;
+}
+.auth-subtitle { text-align: center; color: var(--dim); margin: 0.45rem 0 0; font-size: 0.95rem; }
+.auth-error { margin-top: 1rem; text-align: center; }
+.auth-form { margin-top: 1.4rem; display: flex; flex-direction: column; gap: 1rem; }
+.auth-field { display: flex; flex-direction: column; }
+.auth-field .label {
+  font-family: var(--font-display);
+  font-size: 0.85rem; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--silver); margin-bottom: 0.35rem;
+}
+.auth-input {
+  width: 100%; min-height: 3.1rem;
+  background: #0d0c0a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.85rem;
+  color: var(--text);
+}
+.auth-input::placeholder { color: #6f6a61; }
+.auth-input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.25);
+}
+.auth-submit { width: 100%; min-height: 3.25rem; font-size: 1.1rem; margin-top: 0.25rem; }
+.auth-submit:active { filter: brightness(0.94); }
+.auth-switch { text-align: center; color: var(--dim); margin: 1.25rem 0 0; font-size: 0.95rem; }
+.auth-switch a { font-weight: 600; text-decoration: none; }
+.auth-switch a:hover, .auth-switch a:focus { text-decoration: underline; }
+@media (min-width: 640px) {
+  .auth-card { padding: 2rem 2rem 2.25rem; }
+}

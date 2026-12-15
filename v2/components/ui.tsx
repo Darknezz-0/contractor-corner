@@ -17,6 +17,7 @@ export function CCMark({ size = 40 }: { size?: number }) {
       alt="Contractor Corner logo mark — silver and gold interlocked C's with a roofline and hammer"
       className="logo-mark"
       style={{ height: size }}
+      onError={(e) => { e.currentTarget.style.display = "none"; }}
     />
   );
 }
@@ -27,6 +28,7 @@ export function LogoFull({ className = "" }: { className?: string }) {
       src="/logo-full.jpg"
       alt="Contractor Corner — silver and gold interlocked C's forming a house roofline with a hammer"
       className={`logo-full ${className}`}
+      onError={(e) => { e.currentTarget.style.display = "none"; }}
     />
   );
 }
