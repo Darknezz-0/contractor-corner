@@ -416,9 +416,9 @@ functional. The five tab pages (Jobs, Customers, Money, Prices,
 Setup) are **minimal verification placeholders** that render real
 data from the actions — the frontend worker (3b) replaces them with
 the full screens (black/silver/gold theme, logo assets, jump-nav,
-scroll-to-top, Getting Started checklist). Logo files
-(`logo-full.jpg`, `logo-mark.jpg`) were NOT copied here — 3b/Worker 4
-copies them from the v2 artifact into `v2/public/` at push time.
+scroll-to-top, Getting Started checklist). Logo files are text SVG assets in `v2/public/` (`logo-full.svg`,
+`logo-mark.svg`) so they push with the rest of the code; the earlier
+JPG versions never reached the deployed repo and 404'd in production.
 
 ## Decisions / deviations from the spec (all deliberate, flagged)
 

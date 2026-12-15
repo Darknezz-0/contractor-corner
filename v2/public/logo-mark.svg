@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Contractor Corner logo mark">
+  <title>Contractor Corner</title>
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#c9c9c7"/>
+      <stop offset="0.72" stop-color="#8f9296"/>
+      <stop offset="1" stop-color="#e6e7e8"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6cd6b"/>
+      <stop offset="0.5" stop-color="#d9a441"/>
+      <stop offset="1" stop-color="#9a741f"/>
+    </linearGradient>
+  </defs>
+  <!-- House roofline -->
+  <path d="M28 80 L120 26 L212 80" fill="none" stroke="url(#gold)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Interlocked C's: silver left, gold right -->
+  <path d="M128.5 103.9 A56 56 0 1 0 128.5 192.1" fill="none" stroke="url(#silver)" stroke-width="24" stroke-linecap="round"/>
+  <path d="M111.5 103.9 A56 56 0 1 1 111.5 192.1" fill="none" stroke="url(#gold)" stroke-width="24" stroke-linecap="round"/>
+  <!-- Hammer, centered over the C's -->
+  <g transform="rotate(32 120 150)">
+    <rect x="113" y="126" width="14" height="62" rx="6" fill="url(#gold)"/>
+    <rect x="90" y="104" width="60" height="22" rx="7" fill="url(#silver)"/>
+  </g>
+  <!-- Baseline -->
+  <rect x="58" y="220" width="124" height="5" rx="2.5" fill="#9a741f"/>
+</svg>

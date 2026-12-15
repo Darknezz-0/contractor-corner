@@ -13,7 +13,7 @@ import type { JobStatus } from "@/lib/types";
 export function CCMark({ size = 40 }: { size?: number }) {
   return (
     <img
-      src="/logo-mark.jpg"
+      src="/logo-mark.svg"
       alt="Contractor Corner logo mark — silver and gold interlocked C's with a roofline and hammer"
       className="logo-mark"
       style={{ height: size }}
@@ -25,7 +25,7 @@ export function CCMark({ size = 40 }: { size?: number }) {
 export function LogoFull({ className = "" }: { className?: string }) {
   return (
     <img
-      src="/logo-full.jpg"
+      src="/logo-full.svg"
       alt="Contractor Corner — silver and gold interlocked C's forming a house roofline with a hammer"
       className={`logo-full ${className}`}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
