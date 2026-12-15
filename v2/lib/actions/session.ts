@@ -6,6 +6,11 @@
 //   Auth UUID; `identity_key` is gone; the `local:primary` fallback is gone.
 // - `claimBusiness` no longer means "workspace 1": it claims the oldest
 //   unowned workspace holding real setup/records (see session.ts).
+// - Two-door onboarding (Dec 15, 2026): creating a business makes the
+//   creator owner + OFFICE automatically (solo operators included, no
+//   role picker); joining by invite code grants FIELD only. Roles are
+//   decided here on the server, never taken from the client — a stray
+//   `role` field in a request is ignored.
 // - `joinBusiness` grants FIELD only. The role picker at join time is
 //   removed: in v2 anyone with the code could grant themselves office
 //   and approve their own drafts. An office member promotes the joiner
@@ -123,12 +128,12 @@ export async function createAccount(input: z.infer<typeof createAccountRequest>)
 const createBusinessRequest = z.object({
   businessName: z.string().min(1).max(120),
   trade: z.string().max(80),
-  role: z.enum(["field", "office"]),
 });
 
 /**
  * Creates a new business for the authed account and makes them its owner
- * with the chosen role. Rejects accounts that already belong to a business.
+ * with the OFFICE role — always, whatever the client sends. Rejects
+ * accounts that already belong to a business.
  */
 export async function createBusiness(input: z.infer<typeof createBusinessRequest>) {
   const args = createBusinessRequest.parse(input);
@@ -152,7 +157,7 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: wsId,
-    role: args.role,
+    role: "office",
   });
   if (memErr) throw dbError("Joining the business", memErr);
   // Seed the per-workspace document counters (EST-1001 / INV-1001 first).
@@ -207,7 +212,7 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
   return { ok: true as const, businessName: (ws as { business_name: string }).business_name };
 }
 
-const claimBusinessRequest = z.object({ role: z.enum(["field", "office"]) });
+const claimBusinessRequest = z.object({});
 
 /**
  * Claims an unowned business holding real setup/records for the authed
@@ -215,8 +220,8 @@ const claimBusinessRequest = z.object({ role: z.enum(["field", "office"]) });
  * and the case where nothing is claimable. (Standalone form of v2's
  * workspace-1 claim bridge — no hard-coded id, no pre-sign-in data.)
  */
-export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>) {
-  const args = claimBusinessRequest.parse(input);
+export async function claimBusiness(input: z.infer<typeof claimBusinessRequest> = {}) {
+  claimBusinessRequest.parse(input);
   const { account } = await getAuthAccount();
   if (!account) throw new Error("Create your account first.");
   const existing = await getMembership(account.id);
@@ -236,7 +241,7 @@ export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>)
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: ws.id,
-    role: args.role,
+    role: "office",
   });
   if (memErr) throw dbError("Joining the business", memErr);
   return { ok: true as const };
