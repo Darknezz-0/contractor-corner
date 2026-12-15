@@ -197,7 +197,7 @@ export function SetupView() {
             >
               <div>
                 <label className="label" htmlFor="ws-name">Business name</label>
-                <input id="ws-name" className="input" maxLength={120} value={biz} onChange={(e) => setBiz(e.target.value)} placeholder="Better Than Your Husband LLC" />
+                <input id="ws-name" className="input" maxLength={120} value={biz} onChange={(e) => setBiz(e.target.value)} placeholder="e.g. Smith Handyman Services LLC" />
               </div>
               <div>
                 <label className="label" htmlFor="ws-trade">Trade</label>

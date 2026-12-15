@@ -142,7 +142,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 maxLength={80}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Jeremy"
+                placeholder="Your name"
                 autoComplete="name"
               />
             </div>
@@ -206,7 +206,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   maxLength={120}
                   value={bizName}
                   onChange={(e) => setBizName(e.target.value)}
-                  placeholder="Better Than Your Husband LLC"
+                  placeholder="e.g. Smith Handyman Services LLC"
                 />
               </div>
               <div>
