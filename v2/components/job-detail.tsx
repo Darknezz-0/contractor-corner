@@ -1217,17 +1217,17 @@ function CostsSection({
       )}
       <Card>
         <p className="section-title" style={{ fontSize: "1rem" }}>Log a cost</p>
-        <div className="mt-2 grid-2" style={{ alignItems: "end" }}>
+        <div className="mt-2 form-stack">
           <div>
             <label className="label" htmlFor="cost-desc">What was it?</label>
             <input id="cost-desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Fan unit, screws, gas…" />
           </div>
-          <div className="form-row" style={{ flexWrap: "nowrap" }}>
-            <div style={{ width: "7rem", flexShrink: 0 }}>
+          <div className="grid-2-cols">
+            <div>
               <label className="label" htmlFor="cost-amt">Amount ($)</label>
               <input id="cost-amt" className="input" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
-            <div style={{ width: "7.5rem", flexShrink: 0 }}>
+            <div>
               <label className="label" htmlFor="cost-kind">Type</label>
               <select id="cost-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
                 <option value="material">Material</option>
@@ -1235,10 +1235,10 @@ function CostsSection({
                 <option value="other">Other</option>
               </select>
             </div>
-            <PrimaryBtn ariaLabel="Log cost" onClick={() => void add()}>
-              Log cost
-            </PrimaryBtn>
           </div>
+          <PrimaryBtn ariaLabel="Log cost" onClick={() => void add()}>
+            Log cost
+          </PrimaryBtn>
         </div>
         {note && <p className="notice">{note}</p>}
         <ErrBox error={error} />
@@ -1301,6 +1301,9 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
         <ul className="list">
           {data.invoices.map((inv) => {
             const balance = inv.totalCents - inv.paidCents;
+            // Legacy rows created before the Phase 0 fix could be "draft"
+            // with an issued date; an issued invoice is never a draft.
+            const displayStatus = inv.status === "draft" && inv.issuedDate ? "sent" : inv.status;
             const frozen = data.documents.find((doc) => doc.kind === "invoice" && doc.invoiceId === inv.id);
             return (
               <li key={inv.id}>
@@ -1313,11 +1316,11 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                       <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                         Paid {money(inv.paidCents)} · Balance{" "}
                         <strong className="accent-text">{money(balance)}</strong>
-                        {inv.issuedDate ? ` · Issued ${inv.issuedDate}` : ""}
+                        {inv.issuedDate && displayStatus !== "draft" ? ` · Issued ${inv.issuedDate}` : ""}
                         {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
                       </p>
                     </div>
-                    <span className="tag" style={{ textTransform: "uppercase" }}>{inv.status}</span>
+                    <span className="tag" style={{ textTransform: "uppercase" }}>{displayStatus}</span>
                   </div>
                   {frozen && (
                     <div className="mt-2">
