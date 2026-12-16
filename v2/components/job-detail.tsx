@@ -270,25 +270,14 @@ export function JobDetail({
         </div>
       </nav>
 
+      {/* Next step = status progression only. The Estimate section
+          below is the one working area (talk it through, draft items,
+          photos) and Field notes holds dictation — no second set of
+          estimate/dictate buttons up here. The jump nav above reaches
+          either section in one tap. */}
       <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Next step</p>
         <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role)}</p>
-        {!j.archived && (
-          <div className="mt-3 row-wrap">
-            <PrimaryBtn ariaLabel="Start estimate — talk through the work and draft items" onClick={() => jumpTo("estimate")}>
-              Start estimate
-            </PrimaryBtn>
-            <GhostBtn
-              ariaLabel="Dictate a field note"
-              onClick={() => {
-                jumpTo("notes");
-                setTimeout(() => document.getElementById("voice-note")?.focus({ preventScroll: true }), 350);
-              }}
-            >
-              🎙 Dictate field note
-            </GhostBtn>
-          </div>
-        )}
         {!j.archived && j.allowedNext.length > 0 && (
           <div className="mt-3 row-wrap">
             {j.allowedNext.map((next) => (
