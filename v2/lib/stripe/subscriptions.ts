@@ -17,7 +17,7 @@
 
 import type Stripe from "stripe";
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
-import { getStripeClient, stripePriceId } from "./client";
+import { getStripeClient, stripePriceId, type BillingPlan } from "./client";
 import { appUrl } from "@/lib/env";
 
 export interface WorkspaceSubscription {
@@ -139,6 +139,7 @@ export async function createCheckoutSession(args: {
   workspaceId: number;
   businessName: string;
   email: string;
+  plan?: BillingPlan;
 }): Promise<{ url: string | null; sessionId: string }> {
   const stripe = getStripeClient();
   const sub = await getWorkspaceSubscription(args.workspaceId);
@@ -157,10 +158,10 @@ export async function createCheckoutSession(args: {
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     customer: customerId,
-    line_items: [{ price: stripePriceId(), quantity: 1 }],
+    line_items: [{ price: stripePriceId(args.plan ?? "monthly"), quantity: 1 }],
     success_url: `${appUrl()}/setup?billing=success`,
     cancel_url: `${appUrl()}/setup?billing=cancelled`,
-    metadata: { workspace_id: String(args.workspaceId) },
+    metadata: { workspace_id: String(args.workspaceId), plan: args.plan ?? "monthly" },
     subscription_data: { metadata: { workspace_id: String(args.workspaceId) } },
   });
   return { url: session.url, sessionId: session.id };

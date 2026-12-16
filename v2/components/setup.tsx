@@ -812,16 +812,21 @@ function BillingSection() {
       <ErrBox error={error} />
       <div className="mt-2 row-wrap">
         {!b.hasSubscription ? (
-          <PrimaryBtn ariaLabel="Start the subscription" disabled={busy || !b.priceId} onClick={() => void go(() => startSubscriptionCheckout({}))}>
-            {busy ? "Opening…" : "Start subscription — $99/mo"}
-          </PrimaryBtn>
+          <>
+            <PrimaryBtn ariaLabel="Start monthly subscription" disabled={busy || !b.plans.monthly} onClick={() => void go(() => startSubscriptionCheckout({ plan: "monthly" }))}>
+              {busy ? "Opening…" : "Monthly — $99/mo"}
+            </PrimaryBtn>
+            <PrimaryBtn ariaLabel="Start annual subscription" disabled={busy || !b.plans.annual} onClick={() => void go(() => startSubscriptionCheckout({ plan: "annual" }))}>
+              {busy ? "Opening…" : "Annual — $900/yr ($75/mo)"}
+            </PrimaryBtn>
+          </>
         ) : (
           <PrimaryBtn ariaLabel="Manage billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>
             {busy ? "Opening…" : "Manage billing"}
           </PrimaryBtn>
         )}
       </div>
-      {!b.priceId && !b.hasSubscription && (
+      {!b.plans.monthly && !b.plans.annual && !b.hasSubscription && (
         <p className="mt-2 text-xs muted">
           The test price isn&apos;t set up yet — the business owner needs to finish the Stripe
           test setup first.

@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { requireOffice, requireSess, getAuthAccount } from "@/lib/db/session";
 import { createCheckoutSession } from "@/lib/stripe/subscriptions";
 
-export async function POST() {
+export async function POST(req: Request) {
   let sess;
   try {
     sess = await requireSess();
@@ -25,11 +25,14 @@ export async function POST() {
     );
   }
   try {
+    const body = await req.json().catch(() => ({}));
+    const plan = body?.plan === "annual" ? "annual" : "monthly";
     const { userEmail } = await getAuthAccount();
     const { url, sessionId } = await createCheckoutSession({
       workspaceId: sess.wsId,
       businessName: sess.workspace.business_name,
       email: userEmail ?? "",
+      plan,
     });
     if (!url) {
       return NextResponse.json(

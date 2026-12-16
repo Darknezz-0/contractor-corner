@@ -50,14 +50,28 @@ export function stripePublishableKey(): string {
   return key;
 }
 
-export function stripePriceId(): string {
-  const id = process.env.STRIPE_PRICE_ID;
+export type BillingPlan = "monthly" | "annual";
+
+/** Test price id for a plan: $99/mo monthly, $900/yr annual ($75/mo). */
+export function stripePriceId(plan: BillingPlan = "monthly"): string {
+  const id =
+    plan === "annual"
+      ? process.env.STRIPE_PRICE_ID_ANNUAL
+      : (process.env.STRIPE_PRICE_ID_MONTHLY ?? process.env.STRIPE_PRICE_ID);
   if (!id) {
     throw new Error(
-      "Stripe is not configured — set STRIPE_PRICE_ID (the $99/mo (or $75/mo billed annually) test price, see .env.example).",
+      `Stripe is not configured — set STRIPE_PRICE_ID_${plan.toUpperCase()} (test price, see .env.example).`,
     );
   }
   return id;
+}
+
+/** Which plan prices are configured (names/presence only, for the UI). */
+export function stripePlansConfigured(): Record<BillingPlan, boolean> {
+  return {
+    monthly: Boolean(process.env.STRIPE_PRICE_ID_MONTHLY ?? process.env.STRIPE_PRICE_ID),
+    annual: Boolean(process.env.STRIPE_PRICE_ID_ANNUAL),
+  };
 }
 
 export function stripeWebhookSecret(): string {
@@ -86,6 +100,6 @@ export function hasStripeConfig(): boolean {
     process.env.STRIPE_SECRET_KEY &&
       process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY &&
       process.env.STRIPE_WEBHOOK_SECRET &&
-      process.env.STRIPE_PRICE_ID,
+      (process.env.STRIPE_PRICE_ID_MONTHLY ?? process.env.STRIPE_PRICE_ID),
   );
 }

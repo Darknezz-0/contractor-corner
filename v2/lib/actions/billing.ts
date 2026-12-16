@@ -12,6 +12,7 @@ import {
   createPortalSession,
   getWorkspaceSubscription,
 } from "@/lib/stripe/subscriptions";
+import { stripePlansConfigured } from "@/lib/stripe/client";
 import { getAuthAccount } from "@/lib/db/session";
 
 /** The workspace's cached subscription state, for Setup → Billing. */
@@ -23,11 +24,11 @@ export async function getBillingStatus() {
     status: sub.status,
     currentPeriodEnd: sub.currentPeriodEnd,
     hasSubscription: sub.stripeSubscriptionId != null,
-    priceId: process.env.STRIPE_PRICE_ID ?? null,
+    plans: stripePlansConfigured(),
   };
 }
 
-const checkoutRequest = z.object({});
+const checkoutRequest = z.object({ plan: z.enum(["monthly", "annual"]).default("monthly") });
 
 /**
  * Starts a Stripe Checkout session for the $99/mo (or $75/mo billed annually) test price.
@@ -35,7 +36,7 @@ const checkoutRequest = z.object({});
  * Office + owner only.
  */
 export async function startSubscriptionCheckout(
-  _input: z.infer<typeof checkoutRequest>,
+  input: z.infer<typeof checkoutRequest>,
 ) {
   const sess = await requireSess();
   requireOffice(sess);
@@ -43,10 +44,12 @@ export async function startSubscriptionCheckout(
     throw new Error("Only the business owner can start the subscription.");
   }
   const { userEmail } = await getAuthAccount();
+  const { plan } = checkoutRequest.parse(input ?? {});
   const { url, sessionId } = await createCheckoutSession({
     workspaceId: sess.wsId,
     businessName: sess.workspace.business_name,
     email: userEmail ?? "",
+    plan,
   });
   if (!url) throw new Error("Stripe did not return a Checkout page — please try again.");
   return { url, sessionId };
