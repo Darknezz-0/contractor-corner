@@ -16,8 +16,8 @@ export default async function SignUpPage({
         <LogoFull className="auth-logo" />
         <h1 className="sr-only">FieldNDesk</h1>
         <p className="auth-subtitle">
-          Create your account. If email confirmation is turned on for this
-          project, check your inbox after signing up.
+          Create your account. We&apos;ll email you a confirmation link —
+          check your inbox after signing up.
         </p>
         {params.error ? (
           <p className="err-box auth-error" role="alert">
