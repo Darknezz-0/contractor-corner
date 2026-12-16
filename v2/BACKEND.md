@@ -44,7 +44,7 @@ same day: `/sign-in` 200, `/` 307 to sign-in, unauthenticated
 | `STRIPE_SECRET_KEY` | Yes (billing) | **TEST mode only** (`sk_test_…`). `sk_live_` is refused at first use |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Yes (billing) | Test mode only (`pk_test_…`) |
 | `STRIPE_WEBHOOK_SECRET` | Yes (billing) | Test webhook secret (`whsec_…`) |
-| `STRIPE_PRICE_ID` | Yes (billing) | Test price id for the $100/mo plan — **not created yet** (see Stripe) |
+| `STRIPE_PRICE_ID` | Yes (billing) | Test price id for the paid plan ($99/mo month-to-month, or $75/mo billed annually — $900/yr; two prices) — **not created yet** (see Stripe) |
 | `NEXT_PUBLIC_APP_URL` | Yes | `https://fieldndesk.vercel.app` (primary; `field-n-desk.vercel.app` and `contractor-corner.vercel.app` aliases still work) |
 | `OPENAI_API_KEY` | No | Server only; fresh separate Advisor key/billing. Blank = rules-only. Never `NEXT_PUBLIC_`, never in chat |
 | `ADVISOR_MODEL` | No | Default `gpt-4o-mini` (currently listed for Rob's key). Change only when the deployed key lists the replacement, e.g. `gpt-6-luna` |
@@ -398,8 +398,9 @@ never be displayed.
 ## Stripe test mode
 
 - Scope: **the contractor's own subscription only** — product
-  "FieldNDesk", one recurring test price of **$100/mo** (the
-  BTYH plan figure — Rob's plan, not a price Cherylene agreed to).
+  "FieldNDesk", recurring test prices of **$99/mo month-to-month** and
+  **$75/mo billed annually ($900/yr)** (pricing locked by Rob
+  Dec 16, 2026; not a price Cherylene agreed to).
   Customer card payments are Stage 4.
 - `lib/stripe/client.ts` **refuses `sk_live_` / `pk_live_` at first
   use** and requires `sk_test_` keys. Keys come from the connected
@@ -418,7 +419,7 @@ never be displayed.
   `reauthorization_required` — the test product/price could NOT be
   created in this run. Rob must reconnect Stripe at
   `https://agent.meta.ai/connectors/connect/stripe`, then create the
-  test product + $100/mo price and put its id in `STRIPE_PRICE_ID`.
+  test product + $99/mo and $900/yr prices and put its id in `STRIPE_PRICE_ID`.
   No live keys, no purchases, no upgrades anywhere in this stage.
 
 ## Pages in this scaffold

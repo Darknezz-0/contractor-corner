@@ -9,7 +9,7 @@
 //   Stripe env vars set.
 // - Customer card payments (BTYH's customers paying BTYH) are STAGE 4
 //   and are NOT built here. This client serves the contractor's own
-//   $100/mo subscription only: Checkout + billing portal + webhook.
+//   $99/mo (or $75/mo billed annually) subscription only: Checkout + billing portal + webhook.
 
 import Stripe from "stripe";
 
@@ -54,7 +54,7 @@ export function stripePriceId(): string {
   const id = process.env.STRIPE_PRICE_ID;
   if (!id) {
     throw new Error(
-      "Stripe is not configured — set STRIPE_PRICE_ID (the $100/mo test price, see .env.example).",
+      "Stripe is not configured — set STRIPE_PRICE_ID (the $99/mo (or $75/mo billed annually) test price, see .env.example).",
     );
   }
   return id;

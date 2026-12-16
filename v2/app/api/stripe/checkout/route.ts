@@ -1,5 +1,5 @@
 // POST /api/stripe/checkout — creates a Stripe Checkout session for
-// the contractor's own $100/mo test plan (office + owner only).
+// the contractor's own $99/mo (or $75/mo billed annually) test plan (office + owner only).
 // Returns { url } — the frontend redirects the browser there.
 // The subscription itself is recorded by the webhook, not here.
 

@@ -805,7 +805,7 @@ function BillingSection() {
         {b.hasSubscription ? "" : " · free plan (5 jobs a month)"}
       </p>
       <p className="mt-1 text-xs muted">
-        The paid plan is $100 a month and lifts the job limit. Checkout runs in Stripe test
+        The paid plan is $99 a month month-to-month, or $75 a month billed annually ($900 a year), and lifts the job limit. Checkout runs in Stripe test
         mode — no real charge. Cancelling ends access at the period end; your data stays
         readable and exportable.
       </p>
@@ -813,7 +813,7 @@ function BillingSection() {
       <div className="mt-2 row-wrap">
         {!b.hasSubscription ? (
           <PrimaryBtn ariaLabel="Start the subscription" disabled={busy || !b.priceId} onClick={() => void go(() => startSubscriptionCheckout({}))}>
-            {busy ? "Opening…" : "Start subscription — $100/mo"}
+            {busy ? "Opening…" : "Start subscription — $99/mo"}
           </PrimaryBtn>
         ) : (
           <PrimaryBtn ariaLabel="Manage billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>

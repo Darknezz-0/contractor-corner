@@ -1,6 +1,6 @@
 // Subscription bookkeeping for the contractor's own plan.
 //
-// The plan: "FieldNDesk", one recurring test price of $100/mo
+// The plan: "FieldNDesk", one recurring test price of $99/mo (or $75/mo billed annually)
 // (the BTYH plan figure — Rob's plan, NOT a price Cherylene agreed to;
 // HandOff benchmark $200/mo). The test product/price is created once
 // via the connected Stripe connector in TEST mode; its price id lives
@@ -131,7 +131,7 @@ export async function applySubscriptionDeleted(sub: Stripe.Subscription): Promis
 }
 
 /**
- * Create a Checkout session for the $100/mo test price. Creates the
+ * Create a Checkout session for the $99/mo (or $75/mo billed annually) test price. Creates the
  * Stripe customer on first use and stores the id on the workspace
  * (the subscription itself is recorded by the webhook, not here).
  */
