@@ -214,10 +214,12 @@ img { max-width: 100%; }
   .grid-2 { grid-template-columns: 1fr 1fr; }
 }
 .chip {
-  display: inline-flex; align-items: center; gap: 0.375rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;
+  flex: none; flex-shrink: 0; white-space: nowrap; max-width: 100%;
+  min-width: max-content; text-align: center;
   border: 1px solid var(--border);
   border-radius: 9999px;
-  padding: 0.125rem 0.5rem;
+  padding: 0.1875rem 0.625rem;
   font-size: 0.75rem; font-weight: 600;
 }
 .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; flex-shrink: 0; }
@@ -279,7 +281,8 @@ img { max-width: 100%; }
 }
 .money-cell { padding: 0.75rem; }
 .money-cell + .money-cell { border-left: 1px solid var(--border); }
-.money-value { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.75rem; font-weight: 700; margin: 0; }
+.money-amt { white-space: nowrap; flex: none; flex-shrink: 0; }
+.money-value { white-space: nowrap; font-family: var(--font-display); font-size: 1.5rem; line-height: 1.75rem; font-weight: 700; margin: 0; }
 @media (min-width: 640px) { .money-value { font-size: 1.875rem; } }
 .money-label { margin-top: 0.125rem; font-size: 0.75rem; color: var(--dim); }
 .pipe-row-btn { display: block; width: 100%; padding: 0.5rem 0; text-align: left; background: none; border: none; color: var(--text); cursor: pointer; }
@@ -295,7 +298,7 @@ img { max-width: 100%; }
   border: 1px solid var(--border); background: var(--surface); color: var(--dim);
   border-radius: 9999px; padding: 0.25rem 0.75rem; cursor: pointer;
   font-family: var(--font-display); font-size: 0.875rem; font-weight: 600;
-  letter-spacing: 0.025em; text-transform: uppercase;
+  letter-spacing: 0.025em; text-transform: uppercase; white-space: nowrap; flex: none;
 }
 .filter-btn[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); }
 
@@ -311,7 +314,7 @@ img { max-width: 100%; }
   border: 1px solid var(--border); background: var(--surface); color: var(--silver);
   border-radius: 9999px; padding: 0.25rem 0.75rem; cursor: pointer;
   font-family: var(--font-display); font-size: 0.875rem; font-weight: 600;
-  letter-spacing: 0.025em; text-transform: uppercase;
+  letter-spacing: 0.025em; text-transform: uppercase; white-space: nowrap; flex: none;
 }
 .jobsec { scroll-margin-top: 9rem; }
 .job-title { font-family: var(--font-display); font-size: 1.875rem; line-height: 2rem; font-weight: 700; letter-spacing: 0.025em; text-transform: uppercase; margin: 0; }
@@ -329,13 +332,17 @@ img { max-width: 100%; }
 .photo-cap button { background: none; border: none; color: #fff; padding: 0 0.25rem; cursor: pointer; }
 .hidden-input { display: none; }
 .pill-accent {
+  flex: none; flex-shrink: 0; white-space: nowrap; max-width: 100%;
+  min-width: max-content; text-align: center;
   border-radius: 9999px; background: var(--accent); color: var(--accent-text);
-  padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+  padding: 0.1875rem 0.625rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
 }
 .tag {
   display: inline-block;
+  flex: none; flex-shrink: 0; white-space: nowrap; max-width: 100%;
+  min-width: max-content; text-align: center;
   border: 1px solid var(--border); border-radius: 9999px;
-  padding: 0.125rem 0.5rem; font-size: 0.75rem;
+  padding: 0.1875rem 0.625rem; font-size: 0.75rem;
 }
 .check-circle {
   display: flex; width: 1.5rem; height: 1.5rem; flex-shrink: 0;

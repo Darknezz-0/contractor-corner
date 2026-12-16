@@ -21,6 +21,7 @@ import { deleteClientUpdate, draftClientUpdate, markUpdateSent, sendClientUpdate
 import { listCustomers } from "@/lib/actions/customers";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
 import { Card, ErrBox, GhostBtn, PrimaryBtn, Section, StatusChip } from "@/components/ui";
+import { MicButton, appendDictated } from "@/components/dictate";
 import {
   errText,
   fileToResizedBase64,
@@ -467,7 +468,7 @@ function QuoteSection({
       <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
         <p className="mt-1 text-sm muted">
-          Tap your keyboard&apos;s mic and walk the job out loud: what needs doing, sizes,
+          Tap the mic and walk the job out loud: what needs doing, sizes,
           materials, and roughly how long. Add photos, then one tap drafts the estimate
           items. The office checks and prices them — you don&apos;t type line items.
         </p>
@@ -483,6 +484,7 @@ function QuoteSection({
           placeholder="Replace the bathroom fan, about two hours. Fan unit was $89, vent kit $24. Also patch the drywall around it, roughly 2 by 2 feet."
         />
         <div className="mt-2 row-wrap">
+          <MicButton label="estimate" onAppend={(chunk) => setCaptureText((p) => appendDictated(p, chunk))} />
           <PrimaryBtn ariaLabel="Draft estimate items from this note" disabled={captureBusy} onClick={() => void draftFromCapture()}>
             {captureBusy ? "Drafting…" : "Draft estimate items"}
           </PrimaryBtn>
@@ -656,13 +658,13 @@ function FrozenDocCard({ doc }: { doc: FrozenDoc }) {
         <ul className="list" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
           {doc.lines.map((l, i) => (
             <li key={i} className="row-between text-sm">
-              <span>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                 {l.description}{" "}
                 <span className="text-xs muted">
                   · {l.qty} × {money(l.unit_price_cents)}
                 </span>
               </span>
-              <strong>{money(Math.round(l.qty * l.unit_price_cents))}</strong>
+              <strong className="money-amt">{money(Math.round(l.qty * l.unit_price_cents))}</strong>
             </li>
           ))}
         </ul>
@@ -802,7 +804,7 @@ function ApprovedRow({ jobId, item, index, role, onDone }: { jobId: number; item
         <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
           {role === "office" && (
             <>
-              <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>
+              <p className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>
                 {money(Math.round(item.qty * item.unitPriceCents))}
               </p>
               <GhostBtn ariaLabel={`Edit line item ${item.description}`} onClick={() => setEditing(true)}>
@@ -1089,7 +1091,7 @@ function VoiceSection({
     <Section title="Field notes">
       <Card>
         <label className="label" htmlFor="voice-note">
-          What happened on site? (tap your keyboard&apos;s mic and talk)
+          What happened on site? (tap the mic and talk, or type)
         </label>
         <textarea
           id="voice-note"
@@ -1099,7 +1101,8 @@ function VoiceSection({
           onChange={(e) => setText(e.target.value)}
           placeholder="Took two and a half hours. Replaced the bathroom fan, $89 at Home Depot, plus a vent kit for $24. Customer also wants the porch light looked at next visit."
         />
-        <div className="mt-2">
+        <div className="mt-2 row-wrap">
+          <MicButton label="field note" onAppend={(chunk) => setText((p) => appendDictated(p, chunk))} />
           <PrimaryBtn ariaLabel="Save voice note" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : "Save note → draft items"}
           </PrimaryBtn>
@@ -1196,13 +1199,13 @@ function CostsSection({
           {data.costs.map((c) => (
             <li key={c.id}>
               <Card className="row-between-center" style={{ padding: "0.5rem 0.75rem" }}>
-                <p className="text-sm" style={{ margin: 0 }}>
+                <p className="text-sm" style={{ margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                   {c.description}{" "}
                   <span className="text-xs muted" style={{ textTransform: "capitalize" }}>· {c.kind}</span>
                 </p>
                 <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
                   {role === "office" && (
-                    <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>{money(c.amountCents)}</p>
+                    <p className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>{money(c.amountCents)}</p>
                   )}
                   {role === "office" && (
                     <GhostBtn ariaLabel={`Remove cost ${c.description}`} disabled={deletingId === c.id} onClick={() => void del(c.id)}>
@@ -1315,7 +1318,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                       </p>
                       <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                         Paid {money(inv.paidCents)} · Balance{" "}
-                        <strong className="accent-text">{money(balance)}</strong>
+                        <strong className="accent-text money-amt">{money(balance)}</strong>
                         {inv.issuedDate && displayStatus !== "draft" ? ` · Issued ${inv.issuedDate}` : ""}
                         {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
                       </p>

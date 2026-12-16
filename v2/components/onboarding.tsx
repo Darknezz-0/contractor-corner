@@ -60,6 +60,10 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const [createError, setCreateError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choice, setChoice] = useState<"create" | "join" | null>(null);
+  const [createdCode, setCreatedCode] = useState<string | null>(null);
+  const [joined, setJoined] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const data = session.data;
 
@@ -77,7 +81,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const run = async (
     fn: () => Promise<unknown>,
     setError: (e: string | null) => void,
-    after?: () => void,
+    after?: (result: { inviteCode?: string } | undefined) => void,
   ) => {
     setBusy(true);
     setError(null);
@@ -93,7 +97,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
         setError(result.error ?? "Something went wrong. Please try again.");
         return;
       }
-      after?.();
+      after?.(result as { inviteCode?: string } | undefined);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -128,7 +132,82 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
       </div>
     );
   }
-  if (data.stage === "ready") return null; // redirecting to /jobs
+  if (data.stage === "ready" && !createdCode && !joined) return null; // redirecting to /jobs
+
+  if (createdCode) {
+    return (
+      <div className="onboarding-wrap">
+        <LogoFull />
+        <Card>
+          <h2 className="section-title" style={{ fontSize: "1.25rem" }}>You&apos;re set up — next steps</h2>
+          <p className="mt-1 text-sm muted">
+            You&apos;re the office: jobs, estimates, invoices and money are yours. Three quick
+            things, in any order:
+          </p>
+          <div className="mt-3 form-stack">
+            <div>
+              <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Invite your crew</p>
+              <p className="mt-1 text-sm muted">
+                They sign up, tap “I&apos;m joining my crew”, and enter this code. They see
+                their jobs only — never the money.
+              </p>
+              <p className="mt-2"><span className="invite-code">{createdCode}</span></p>
+              <div className="mt-2 row-wrap">
+                <GhostBtn
+                  ariaLabel="Copy invite code"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(createdCode).then(() => setCopied(true)).catch(() => undefined);
+                  }}
+                >
+                  {copied ? "Copied ✓" : "Copy code"}
+                </GhostBtn>
+                {typeof navigator !== "undefined" && "share" in navigator && (
+                  <GhostBtn
+                    ariaLabel="Share invite code"
+                    onClick={() => void navigator.share({ text: `Join our crew on Field-N-Desk — invite code ${createdCode}` }).catch(() => undefined)}
+                  >
+                    Share code
+                  </GhostBtn>
+                )}
+              </div>
+            </div>
+            <div>
+              <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Create your first job</p>
+              <p className="mt-1 text-sm muted">A lead is just a name, a job, and an address.</p>
+            </div>
+            <div>
+              <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>3. Check your starter price book</p>
+              <p className="mt-1 text-sm muted">Example prices for your trade are in Prices — edit them to yours.</p>
+            </div>
+            <PrimaryBtn ariaLabel="Go to my jobs" onClick={() => router.push("/onboarding?advisor=1")}>
+              Continue
+            </PrimaryBtn>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (joined) {
+    return (
+      <div className="onboarding-wrap">
+        <LogoFull />
+        <Card>
+          <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Welcome to the crew</h2>
+          <p className="mt-1 text-sm muted">
+            You&apos;re in as field. You&apos;ll see the jobs the office assigns — talk through
+            the work, add photos and notes, and the office handles estimates and money. No
+            jobs yet? That just means the office hasn&apos;t added one for you.
+          </p>
+          <div className="mt-3">
+            <PrimaryBtn ariaLabel="See my jobs" onClick={() => router.push("/jobs")}>
+              See my jobs
+            </PrimaryBtn>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="onboarding-wrap">
@@ -202,8 +281,48 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
             </Card>
           )}
 
+          {choice === null && (
+            <>
+              <p className="section-title" style={{ fontSize: "1.25rem", margin: 0 }}>
+                Creating a business, or joining your crew?
+              </p>
+              <button
+                type="button"
+                aria-label="I'm setting up my business"
+                onClick={() => setChoice("create")}
+                style={{ textAlign: "left", background: "var(--surface)", border: "2px solid var(--accent)", borderRadius: "var(--radius)", padding: "1rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+              >
+                <span className="font-display" style={{ fontSize: "1.375rem", fontWeight: 700, textTransform: "uppercase" }}>
+                  I&apos;m setting up my business
+                </span>
+                <span className="mt-1 text-sm muted" style={{ display: "block" }}>
+                  You&apos;re the owner / office. You run the jobs, estimates, invoices and
+                  money — and invite your crew with a code.
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="I'm joining my crew"
+                onClick={() => setChoice("join")}
+                style={{ textAlign: "left", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+              >
+                <span className="font-display" style={{ fontSize: "1.375rem", fontWeight: 700, textTransform: "uppercase" }}>
+                  I&apos;m joining my crew
+                </span>
+                <span className="mt-1 text-sm muted" style={{ display: "block" }}>
+                  You work in the field. You see your jobs, photos and notes — no money
+                  screens. You&apos;ll need the invite code from your office.
+                </span>
+              </button>
+            </>
+          )}
+
+          {choice === "create" && (
           <Card>
-            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Start a new business</h2>
+            <button type="button" className="link-btn" aria-label="Back to the two choices" onClick={() => setChoice(null)}>
+              ← Back
+            </button>
+            <h2 className="section-title mt-2" style={{ fontSize: "1.25rem" }}>Set up my business</h2>
             <form
               className="mt-3 form-stack"
               onSubmit={(e) => {
@@ -213,9 +332,9 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   return;
                 }
                 void run(
-                  () => createBusiness({ businessName: bizName, trade, role, businessSize }),
+                  () => createBusiness({ businessName: bizName, trade, role: "office", businessSize }),
                   setCreateError,
-                  () => router.push("/onboarding?advisor=1"),
+                  (r) => setCreatedCode(r?.inviteCode || "See Setup"),
                 );
               }}
             >
@@ -270,19 +389,23 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   anything later in Setup → Features.
                 </p>
               </div>
-              <RoleSelect id="new-role" value={role} onChange={setRole} />
               <ErrBox error={createError} />
               <PrimaryBtn submit ariaLabel="Create my business" disabled={busy}>
                 {busy ? "Creating…" : "Create business"}
               </PrimaryBtn>
             </form>
           </Card>
+          )}
 
+          {choice === "join" && (
           <Card>
-            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Join a business</h2>
+            <button type="button" className="link-btn" aria-label="Back to the two choices" onClick={() => setChoice(null)}>
+              ← Back
+            </button>
+            <h2 className="section-title mt-2" style={{ fontSize: "1.25rem" }}>Join my crew</h2>
             <p className="mt-1 text-sm muted">
               Joining a team? The owner finds the invite code in Setup and reads it to you.
-              You&apos;ll join as Field — the office can promote you after.
+              You&apos;ll join as field: your jobs, photos and notes — no money screens. The office can promote you after.
             </p>
             <form
               className="mt-3 form-stack"
@@ -292,7 +415,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   setJoinError("Enter the invite code from the business owner.");
                   return;
                 }
-                void run(() => joinBusiness({ inviteCode: code }), setJoinError, () => router.push("/jobs"));
+                void run(() => joinBusiness({ inviteCode: code }), setJoinError, () => setJoined(true));
               }}
             >
               <div>
@@ -313,6 +436,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
               </PrimaryBtn>
             </form>
           </Card>
+          )}
         </div>
       )}
     </div>

@@ -187,7 +187,7 @@ export function MoneyView() {
                     </p>
                   </div>
                   <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
-                    <p className="font-display accent-text" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
+                    <p className="font-display accent-text money-amt" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
                       {money(u.balanceCents)}
                     </p>
                     <GhostBtn ariaLabel={`Open job ${u.jobTitle}`} onClick={() => router.push(`/jobs/${u.jobId}`)}>
@@ -235,7 +235,7 @@ export function MoneyView() {
                   </p>
                 </div>
                 <p
-                  className="font-display"
+                  className="font-display money-amt"
                   style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0, color: l.amountCents >= 0 ? "var(--accent)" : "var(--red)" }}
                 >
                   {l.amountCents >= 0 ? "+" : "−"}

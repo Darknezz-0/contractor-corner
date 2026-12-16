@@ -99,7 +99,7 @@ export function PipelineBoard({
                   </span>
                 </span>
                 {role === "office" && (
-                  <span className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
+                  <span className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
                     {money(r.value)}
                   </span>
                 )}
@@ -355,7 +355,7 @@ export function JobsView() {
                   style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer" }}
                 >
                   <div className="row-between">
-                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                       {j.title}
                     </p>
                     <StatusChip status={j.status} />
@@ -370,13 +370,13 @@ export function JobsView() {
                     {role === "office" && (
                       <>
                         <span>
-                          Quote <strong>{money(j.quoteCents)}</strong>
+                          Quote <strong className="money-amt">{money(j.quoteCents)}</strong>
                         </span>
                         <span>
-                          Costs <strong>{money(j.costCents)}</strong>
+                          Costs <strong className="money-amt">{money(j.costCents)}</strong>
                         </span>
                         <span>
-                          Profit <strong className="accent-text">{money(j.profitCents)}</strong>
+                          Profit <strong className="accent-text money-amt">{money(j.profitCents)}</strong>
                         </span>
                       </>
                     )}

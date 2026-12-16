@@ -175,7 +175,7 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: wsId,
-    role: args.role,
+    role: "office", // creator is owner/office, always
   });
   if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
   // Seed the per-workspace document counters (EST-1001 / INV-1001 first).
@@ -219,7 +219,7 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
     .from("advisor_business_preferences")
     .insert({ workspace_id: wsId })
     .then(() => undefined);
-  return { ok: true as const, workspaceId: wsId };
+  return { ok: true as const, workspaceId: wsId, inviteCode: baseRow.invite_code };
 }
 
 const joinBusinessRequest = z.object({
@@ -293,7 +293,7 @@ export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>)
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: ws.id,
-    role: args.role,
+    role: "office", // creator is owner/office, always
   });
   if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
   return { ok: true as const };
