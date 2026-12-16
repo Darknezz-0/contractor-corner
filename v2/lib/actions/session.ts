@@ -30,7 +30,6 @@ import {
   getWorkspace,
   newInviteCode,
 } from "@/lib/db/session";
-import { dbError } from "@/lib/db/helpers";
 import {
   presetForSize,
   STARTER_BOOK_NAME,
@@ -123,7 +122,7 @@ export async function createAccount(input: z.infer<typeof createAccountRequest>)
     { id: userId, display_name: args.displayName.trim() },
     { onConflict: "id" },
   );
-  if (error) throw dbError("Creating your account", error);
+  if (error) return { ok: false as const, error: "Couldn't save your name. Please try again." };
   return { ok: true as const };
 }
 
@@ -142,9 +141,9 @@ const createBusinessRequest = z.object({
 export async function createBusiness(input: z.infer<typeof createBusinessRequest>) {
   const args = createBusinessRequest.parse(input);
   const { userId, account } = await getAuthAccount();
-  if (!account) throw new Error("Create your account first.");
+  if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
-  if (existing) throw new Error("Your account already belongs to a business.");
+  if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
   const admin = createServiceSupabaseClient();
   const size: BusinessSize = args.businessSize ?? "solo";
   const baseRow = {
@@ -171,14 +170,14 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
       error = retry.error;
     }
   }
-  if (error) throw dbError("Creating the business", error);
+  if (error) return { ok: false as const, error: "Couldn't create the business. Please try again." };
   const wsId = (inserted as { id: number }).id;
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: wsId,
     role: args.role,
   });
-  if (memErr) throw dbError("Joining the business", memErr);
+  if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
   // Seed the per-workspace document counters (EST-1001 / INV-1001 first).
   await admin
     .from("workspace_counters")
@@ -236,12 +235,12 @@ const joinBusinessRequest = z.object({
 export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
   const args = joinBusinessRequest.parse(input);
   const { account } = await getAuthAccount();
-  if (!account) throw new Error("Create your account first.");
+  if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
-  if (existing) throw new Error("Your account already belongs to a business.");
+  if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
   const code = args.inviteCode.trim().toUpperCase();
   if (code === "") {
-    throw new Error("That invite code doesn't match any business. Check it with the business owner and try again.");
+    return { ok: false as const, error: "That invite code doesn't match any business. Check it with the business owner and try again." };
   }
   const admin = createServiceSupabaseClient();
   const { data: ws, error } = await admin
@@ -249,16 +248,19 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
     .select("*")
     .eq("invite_code", code)
     .maybeSingle();
-  if (error) throw dbError("Checking the invite code", error);
+  if (error) return { ok: false as const, error: "Couldn't check that invite code. Please try again." };
   if (!ws) {
-    throw new Error("That invite code doesn't match any business. Check it with the business owner and try again.");
+    return { ok: false as const, error: "That invite code doesn't match any business. Check it with the business owner and try again." };
+  }
+  if ((ws as { owner_account_id?: string }).owner_account_id === account.id) {
+    return { ok: false as const, alreadyMember: true as const, error: "That's your own business's invite code — you're already in. Taking you there." };
   }
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: (ws as { id: number }).id,
     role: "field",
   });
-  if (memErr) throw dbError("Joining the business", memErr);
+  if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
   return { ok: true as const, businessName: (ws as { business_name: string }).business_name };
 }
 
@@ -273,11 +275,11 @@ const claimBusinessRequest = z.object({ role: z.enum(["field", "office"]) });
 export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>) {
   const args = claimBusinessRequest.parse(input);
   const { account } = await getAuthAccount();
-  if (!account) throw new Error("Create your account first.");
+  if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
-  if (existing) throw new Error("Your account already belongs to a business.");
+  if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
   const ws = await claimableWorkspace();
-  if (!ws) throw new Error("There's no unclaimed business to take over.");
+  if (!ws) return { ok: false as const, error: "There's no unclaimed business to take over." };
   const admin = createServiceSupabaseClient();
   const { error } = await admin
     .from("workspaces")
@@ -287,12 +289,12 @@ export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>)
       updated_at: new Date().toISOString(),
     })
     .eq("id", ws.id);
-  if (error) throw dbError("Claiming the business", error);
+  if (error) return { ok: false as const, error: "Couldn't claim the business. Please try again." };
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: ws.id,
     role: args.role,
   });
-  if (memErr) throw dbError("Joining the business", memErr);
+  if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
   return { ok: true as const };
 }

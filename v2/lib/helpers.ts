@@ -48,7 +48,16 @@ export function todayStr(): string {
 }
 
 export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : "Something went wrong. Try again.";
+  const msg = e instanceof Error ? e.message : "";
+  // Next.js redacts thrown server-action errors in production into raw
+  // digest text — never show that (or other framework noise) to users.
+  if (
+    !msg ||
+    /Server Components render|digest property|omitted in production|Application error|Failed to fetch|NEXT_REDIRECT/i.test(msg)
+  ) {
+    return "Something went wrong. Please try again.";
+  }
+  return msg;
 }
 
 export function downloadTextFile(filename: string, text: string) {

@@ -54,7 +54,11 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const [trade, setTrade] = useState("");
   const [businessSize, setBusinessSize] = useState<BusinessSize>("solo");
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // One error slot per form — an error must only show in the form submitted.
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const data = session.data;
@@ -70,11 +74,25 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
     if (data?.stage === "ready" && !advisor) router.replace("/jobs");
   }, [data, advisor, router]);
 
-  const run = async (fn: () => Promise<unknown>, after?: () => void) => {
+  const run = async (
+    fn: () => Promise<unknown>,
+    setError: (e: string | null) => void,
+    after?: () => void,
+  ) => {
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      const result = (await fn()) as
+        | { ok?: boolean; error?: string; alreadyMember?: boolean }
+        | undefined;
+      if (result && result.ok === false) {
+        if (result.alreadyMember) {
+          router.replace("/jobs");
+          return;
+        }
+        setError(result.error ?? "Something went wrong. Please try again.");
+        return;
+      }
       after?.();
     } catch (e) {
       setError(errText(e));
@@ -130,10 +148,10 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
             onSubmit={(e) => {
               e.preventDefault();
               if (!name.trim()) {
-                setError("Enter your name — it's how your team will know your work.");
+                setAccountError("Enter your name — it's how your team will know your work.");
                 return;
               }
-              void run(() => createAccount({ displayName: name }), () => void session.reload());
+              void run(() => createAccount({ displayName: name }), setAccountError, () => void session.reload());
             }}
           >
             <div>
@@ -148,7 +166,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 autoComplete="name"
               />
             </div>
-            <ErrBox error={error} />
+            <ErrBox error={accountError} />
             <PrimaryBtn submit ariaLabel="Create my account" disabled={busy}>
               {busy ? "Saving…" : "Continue"}
             </PrimaryBtn>
@@ -172,11 +190,11 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
               </p>
               <div className="mt-3 form-stack">
                 <RoleSelect id="claim-role" value={role} onChange={setRole} />
-                <ErrBox error={error} />
+                <ErrBox error={claimError} />
                 <PrimaryBtn
                   ariaLabel="Claim this business as mine"
                   disabled={busy}
-                  onClick={() => void run(() => claimBusiness({ role }), () => router.push("/jobs"))}
+                  onClick={() => void run(() => claimBusiness({ role }), setClaimError, () => router.push("/jobs"))}
                 >
                   {busy ? "Claiming…" : "Claim this business"}
                 </PrimaryBtn>
@@ -191,11 +209,12 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!bizName.trim()) {
-                  setError("Give the business a name.");
+                  setCreateError("Give the business a name.");
                   return;
                 }
                 void run(
                   () => createBusiness({ businessName: bizName, trade, role, businessSize }),
+                  setCreateError,
                   () => router.push("/onboarding?advisor=1"),
                 );
               }}
@@ -252,7 +271,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 </p>
               </div>
               <RoleSelect id="new-role" value={role} onChange={setRole} />
-              <ErrBox error={error} />
+              <ErrBox error={createError} />
               <PrimaryBtn submit ariaLabel="Create my business" disabled={busy}>
                 {busy ? "Creating…" : "Create business"}
               </PrimaryBtn>
@@ -270,10 +289,10 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!code.trim()) {
-                  setError("Enter the invite code from the business owner.");
+                  setJoinError("Enter the invite code from the business owner.");
                   return;
                 }
-                void run(() => joinBusiness({ inviteCode: code }), () => router.push("/jobs"));
+                void run(() => joinBusiness({ inviteCode: code }), setJoinError, () => router.push("/jobs"));
               }}
             >
               <div>
@@ -288,7 +307,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   autoCapitalize="characters"
                 />
               </div>
-              <ErrBox error={error} />
+              <ErrBox error={joinError} />
               <PrimaryBtn submit ariaLabel="Join this business" disabled={busy}>
                 {busy ? "Joining…" : "Join business"}
               </PrimaryBtn>
