@@ -58,6 +58,7 @@ export function SetupView() {
     ...(state?.features.advisorAlerts ? [{ id: "advisor", label: "Advisor" }] : []),
     ...(isOffice ? [{ id: "billing", label: "Billing" }] : []),
     { id: "data", label: "Data & sync" },
+    { id: "help", label: "Help" },
   ];
 
   const saveWs = async () => {
@@ -205,19 +206,11 @@ export function SetupView() {
             {state?.role === "field" ? "Field" : "Office"}
             {state?.isOwner ? " · Business owner" : ""}
           </p>
-          <p className="mt-1 text-xs muted">
-            Your account is yours alone — the app knows it&apos;s you from your sign-in, and your
-            name goes on the work you do.{" "}
-            {state?.role === "field"
-              ? "Field accounts keep it simple on site: job stage, photos, notes and costs. The money screens live with the office."
-              : "Office accounts handle quotes, invoices, payments, refunds and the price book."}
-          </p>
           {state && (
-            <p className="mt-2 text-xs muted">
-              Free plan: {state.jobsThisMonth} of {state.freeJobLimit} jobs used this month.
-              {state.isPaid ? " Subscription active — unlimited jobs." : ""}
-              {" "}Everything you enter is saved on the shared backend — the field phone and the
-              office phone see the same jobs.
+            <p className="mt-1 text-xs muted" style={{ marginBottom: 0 }}>
+              {state.isPaid
+                ? "Subscription active — unlimited jobs."
+                : `Free plan: ${state.jobsThisMonth} of ${state.freeJobLimit} jobs used this month.`}
             </p>
           )}
         </Card>
@@ -243,7 +236,7 @@ export function SetupView() {
               </div>
               <div className="row-wrap">
                 <PrimaryBtn submit ariaLabel="Save business details">Save</PrimaryBtn>
-                {saved && <span className="text-sm accent-text">Saved ✓</span>}
+                {saved && <span className="text-sm ok-text" role="status">Saved ✓</span>}
               </div>
             </form>
           ) : (
@@ -390,7 +383,7 @@ export function SetupView() {
                   <span className="muted">
                     {r.kind.replace("_", " ")} · {new Date(r.createdAt).toLocaleString()}
                   </span>
-                  <span style={{ color: r.status === "failed" ? "var(--red)" : "var(--accent)" }}>
+                  <span style={{ color: r.status === "failed" ? "var(--red)" : r.status === "applied" ? "var(--green)" : "var(--warn)" }}>
                     {r.status}
                     {r.error ? ` — ${r.error}` : ""}
                   </span>
@@ -421,6 +414,10 @@ export function SetupView() {
         </p>
       </SetupGroup>
 
+      <SetupGroup id="help" title="Help" desc="How Field-N-Desk works, in plain words." open={!!open.help} onToggle={() => toggle("help")}>
+        <HelpSection isOffice={isOffice} />
+      </SetupGroup>
+
       {isOffice && (
         <Section title="Download my data">
           <Card>
@@ -434,7 +431,7 @@ export function SetupView() {
                 {exportBusy ? "Preparing…" : "Download my data"}
               </PrimaryBtn>
             </div>
-            {exportNote && <p className="notice">{exportNote}</p>}
+            {exportNote && <p className="notice" role="status">{exportNote}</p>}
           </Card>
         </Section>
       )}
@@ -452,6 +449,66 @@ export function SetupView() {
           </div>
         </Card>
       </Section>
+    </div>
+  );
+}
+
+// --- Help: plain short sections. Getting Started / Feature overviews
+// / Using the Advisor / Support. Teaching text lives here, not on
+// the Account card. ---
+function HelpSection({ isOffice }: { isOffice: boolean }) {
+  const blocks: { title: string; lines: string[] }[] = [
+    {
+      title: "Getting started",
+      lines: [
+        "Office or field? The office sets up the business, handles quotes, invoices, payments and the price book, and sees the money. Field accounts keep it simple on site — their jobs, photos, notes and costs — and never see money.",
+        "Setting up: the owner creates the business (that account is office automatically), picks the business size and trade, and gets an invite code. Teammates create their own account, choose \u201CI'm joining my crew\u201D, and enter the code — they start as field. The office can promote anyone in Setup \u2192 Team.",
+        "Your first job: Jobs \u2192 New job, add the customer, then talk the estimate through (next section). Everyone signed into the business sees the same jobs on their own phone.",
+      ],
+    },
+    {
+      title: "Feature overviews",
+      lines: [
+        "Jobs: every job from lead to paid, with its estimate, photos, notes, costs, invoices and history in one place.",
+        "Feature toggles (Setup \u2192 Features): turn parts of the app on or off to fit your business — team, approvals, scheduling, price book, Advisor alerts, texts, money view. Off hides it, nothing is deleted. The business-size picker sets sensible defaults; flip individual switches any time, then Save.",
+        "Invite codes (Setup \u2192 Team): read the code to a teammate so they can join your business. Making a new code locks out anyone who only had the old one. Nobody outside your business can see your jobs.",
+        "Offline: notes, photos, costs and status changes save on the phone first and sync when there's signal. Setup \u2192 Data & sync shows what's waiting.",
+      ],
+    },
+    {
+      title: "Using the Advisor",
+      lines: [
+        "Dictate an estimate: open the job, tap the mic in \u201CTalk it through\u201D, and walk the work out loud — what needs doing, sizes, materials, roughly how long, and any prices you know. Tap stop, check the words, then tap Draft estimate items. Drafts wait for the office to check and price; nothing reaches the customer until the office approves.",
+        "Field notes: tap the mic, talk, tap stop — the note saves itself. When it syncs, draft line items are pulled out for the office to approve.",
+        "Prices are never made up. They come from what you said or your price book; anything unpriced is flagged \u201Cneeds a price\u201D for the office.",
+        "Advisor warnings (Setup \u2192 Advisor): plain heads-ups like materials that might be missing, a better way to do the job, an estimate priced below your price book, low profit, or costs climbing toward the quote. Set how much it warns you — only the important stuff, balanced, or everything — and answer alerts right where they sit.",
+      ],
+    },
+    {
+      title: "Support",
+      lines: [
+        "Something look wrong? Red text means something failed or needs fixing; green means it saved or worked. Amber means waiting or needs a look, not an error.",
+        isOffice
+          ? "Your data is yours: Setup \u2192 Download my data exports customers, jobs and the money ledger as spreadsheets any time."
+          : "Questions about pay, prices or a job's money go to your office — field accounts don't show money on purpose.",
+        "Still stuck? Note what screen you were on and what you tapped, and tell the office (or Precision Web Concepts support) exactly that — it makes the fix fast.",
+      ],
+    },
+  ];
+  return (
+    <div>
+      {blocks.map((b) => (
+        <div key={b.title} style={{ marginTop: "0.75rem" }}>
+          <p className="section-title" style={{ fontSize: "1rem" }}>{b.title}</p>
+          <Card>
+            {b.lines.map((line, i) => (
+              <p key={i} className="text-sm" style={i === 0 ? { margin: 0 } : { margin: "0.5rem 0 0" }}>
+                {line}
+              </p>
+            ))}
+          </Card>
+        </div>
+      ))}
     </div>
   );
 }
@@ -604,7 +661,7 @@ function FeaturesSection({
           </PrimaryBtn>
           {dirty && !busy && (
             <>
-              <span className="text-sm" style={{ color: "var(--accent)" }}>
+              <span className="text-sm warn-text">
                 Unsaved changes
               </span>
               <GhostBtn ariaLabel="Discard feature changes" onClick={discard}>
@@ -614,7 +671,7 @@ function FeaturesSection({
           )}
         </div>
       )}
-      {note && !dirty && <p className="notice">{note}</p>}
+      {note && !dirty && <p className="notice" role="status">{note}</p>}
     </Card>
   );
 }
@@ -700,7 +757,7 @@ function SyncConflictsSection({ onOpenJob }: { onOpenJob: (jobId: number) => voi
           })}
         </ul>
       )}
-      {resolvedNote && <p className="notice">{resolvedNote}</p>}
+      {resolvedNote && <p className="notice" role="status">{resolvedNote}</p>}
       <ErrBox error={error} />
     </div>
   );

@@ -68,7 +68,7 @@ export function AnswerAlertButtons({
   if (done) {
     return (
       <div className="mt-2">
-        <p className="text-sm accent-text" style={{ margin: 0 }}>{done}</p>
+        <p className="text-sm ok-text" role="status" style={{ margin: 0 }}>{done}</p>
         {suggestOff && (
           <p className="mt-1 text-xs muted" style={{ margin: "0.25rem 0 0" }}>
             You&apos;ve dismissed {CHECK_LABEL[checkType] ?? "this kind of check"} three times in a
@@ -187,7 +187,7 @@ export function MoneyView() {
                     </p>
                   </div>
                   <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
-                    <p className="font-display accent-text money-amt" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
+                    <p className="font-display money-amt" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
                       {money(u.balanceCents)}
                     </p>
                     <GhostBtn ariaLabel={`Open job ${u.jobTitle}`} onClick={() => router.push(`/jobs/${u.jobId}`)}>
@@ -236,7 +236,7 @@ export function MoneyView() {
                 </div>
                 <p
                   className="font-display money-amt"
-                  style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0, color: l.amountCents >= 0 ? "var(--accent)" : "var(--red)" }}
+                  style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0, color: l.amountCents >= 0 ? "var(--green)" : "var(--red)" }}
                 >
                   {l.amountCents >= 0 ? "+" : "−"}
                   {money(Math.abs(l.amountCents))}

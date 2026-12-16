@@ -19,9 +19,9 @@ import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
 
 export function MoneyBoard({ dash }: { dash: Dashboard }) {
   const cells: { label: string; value: number; tone?: string }[] = [
-    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--accent)" },
+    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--green)" },
     { label: "Still owed", value: dash.outstandingCents },
-    { label: "Profit this month", value: dash.profitMonthCents, tone: "var(--accent)" },
+    { label: "Profit this month", value: dash.profitMonthCents, tone: dash.profitMonthCents >= 0 ? "var(--green)" : "var(--red)" },
   ];
   return (
     <div className="money-board">
@@ -272,7 +272,7 @@ export function JobsView() {
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
       </div>
 
-      {notice && <p className="notice">{notice}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
 
       {showForm && (
         <JobForm
@@ -300,7 +300,7 @@ export function JobsView() {
                 <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
                   {String(c.payload.title ?? "New job")}
                 </p>
-                <p className="mt-1 text-sm accent-text" style={{ fontWeight: 600, margin: 0 }}>
+                <p className="mt-1 text-sm warn-text" style={{ fontWeight: 600, margin: 0 }}>
                   On this phone — waiting to sync
                 </p>
               </Card>
@@ -376,12 +376,12 @@ export function JobsView() {
                           Costs <strong className="money-amt">{money(j.costCents)}</strong>
                         </span>
                         <span>
-                          Profit <strong className="accent-text money-amt">{money(j.profitCents)}</strong>
+                          Profit <strong className={`money-amt ${j.profitCents >= 0 ? "ok-text" : "error"}`}>{money(j.profitCents)}</strong>
                         </span>
                       </>
                     )}
                     {j.draftCount > 0 && (
-                      <span className="accent-text" style={{ fontWeight: 600 }}>
+                      <span className="warn-text" style={{ fontWeight: 600 }}>
                         {j.draftCount} draft{j.draftCount === 1 ? "" : "s"} to review
                       </span>
                     )}

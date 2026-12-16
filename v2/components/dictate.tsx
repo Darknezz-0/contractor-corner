@@ -42,9 +42,13 @@ const MAX_RESTARTS = 5;
 
 export function MicButton({
   onAppend,
+  onStop,
   label = "Dictate",
 }: {
   onAppend: (chunk: string) => void;
+  // Fires once when dictation ends. manual = the user tapped stop
+  // (field notes auto-save then); a silent timeout end is not manual.
+  onStop?: (info: { gotWords: boolean; manual: boolean }) => void;
   label?: string;
 }) {
   const [supported, setSupported] = useState<boolean | null>(null);
@@ -54,6 +58,11 @@ export function MicButton({
   const recRef = useRef<Recognition | null>(null);
   const appendRef = useRef(onAppend);
   appendRef.current = onAppend;
+  const onStopRef = useRef(onStop);
+  onStopRef.current = onStop;
+  const manualStopRef = useRef(false);
+  const stopFiredRef = useRef(false);
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wantRef = useRef(false); // user intent: still wants to talk
   const interimRef = useRef("");
   const gotWordsRef = useRef(false);
@@ -64,6 +73,7 @@ export function MicButton({
     setSupported(recognitionCtor() !== null);
     return () => {
       wantRef.current = false;
+      if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
       recRef.current?.abort();
       recRef.current = null;
     };
@@ -79,6 +89,16 @@ export function MicButton({
     setInterim("");
   };
 
+  const fireStop = () => {
+    if (stopFiredRef.current) return;
+    stopFiredRef.current = true;
+    if (stopTimerRef.current) {
+      clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = null;
+    }
+    onStopRef.current?.({ gotWords: gotWordsRef.current, manual: manualStopRef.current });
+  };
+
   const finish = () => {
     commitInterim();
     wantRef.current = false;
@@ -87,6 +107,7 @@ export function MicButton({
     if (!gotWordsRef.current && !fatalRef.current) {
       setError("Didn't catch that — no words came through. Tap the mic and talk right away, or use your keyboard's mic.");
     }
+    fireStop();
   };
 
   const launch = () => {
@@ -154,6 +175,8 @@ export function MicButton({
 
   const start = () => {
     setError(null);
+    manualStopRef.current = false;
+    stopFiredRef.current = false;
     gotWordsRef.current = false;
     fatalRef.current = false;
     restartsRef.current = 0;
@@ -163,17 +186,24 @@ export function MicButton({
   };
 
   const stop = () => {
+    // Don't fire onStop yet: final transcript chunks can still land
+    // after stop() and before onend. finish() fires it once every
+    // word is in the box; the timer is a fallback if onend never comes.
+    manualStopRef.current = true;
     wantRef.current = false;
-    commitInterim();
     try {
       recRef.current?.stop();
     } catch {
       /* already ended */
     }
     setListening(false);
-    if (!gotWordsRef.current && !fatalRef.current) {
-      setError("Didn't catch that — no words came through. Tap the mic and talk right away, or use your keyboard's mic.");
-    }
+    stopTimerRef.current = setTimeout(() => {
+      commitInterim();
+      if (!gotWordsRef.current && !fatalRef.current) {
+        setError("Didn't catch that — no words came through. Tap the mic and talk right away, or use your keyboard's mic.");
+      }
+      fireStop();
+    }, 1500);
   };
 
   if (supported === false) {
@@ -197,7 +227,7 @@ export function MicButton({
         {listening ? "⏹ Listening… tap to stop" : "🎙 Tap and talk"}
       </button>
       {listening && (
-        <span className="text-xs accent-text" aria-live="polite">
+        <span className="text-xs ok-text" aria-live="polite">
           {interim ? `“${interim}”` : "Listening — talk through the work."}
         </span>
       )}

@@ -124,7 +124,7 @@ function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
       </div>
       <div className="mt-3 row-wrap text-sm" style={{ gap: "0.25rem 1rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
         <span>
-          Collected <strong className="accent-text">{money(collected)}</strong>
+          Collected <strong className="ok-text">{money(collected)}</strong>
         </span>
         {role === "office" && (
           <>
@@ -132,7 +132,7 @@ function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
               Costs <strong>{money(data.totals.costCents)}</strong>
             </span>
             <span>
-              Profit <strong className="accent-text">{money(data.totals.profitCents)}</strong>
+              Profit <strong className={data.totals.profitCents >= 0 ? "ok-text" : "error"}>{money(data.totals.profitCents)}</strong>
             </span>
             {margin !== null && (
               <span>
@@ -373,6 +373,8 @@ function QuoteSection({
   const [pbQty, setPbQty] = useState("1");
   const [busy, setBusy] = useState(false);
   const [captureText, setCaptureText] = useState("");
+  const captureTextRef = useRef("");
+  const [readyToDraft, setReadyToDraft] = useState(false);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const captureFileRef = useRef<HTMLInputElement>(null);
@@ -388,6 +390,8 @@ function QuoteSection({
     setError(null);
     await capture("voice_note", { jobId, transcript: captureText.trim(), memberName });
     setCaptureText("");
+    captureTextRef.current = "";
+    setReadyToDraft(false);
     setNotice(
       "Drafting your estimate items — they land below as drafts for the office to check and price. Nothing goes to the customer until the office approves.",
     );
@@ -464,7 +468,7 @@ function QuoteSection({
   return (
     <Section title="Estimate">
       <ErrBox error={error} />
-      {notice && <p className="notice" style={{ marginBottom: "0.5rem" }}>{notice}</p>}
+      {notice && <p className="notice" role="status" style={{ marginBottom: "0.5rem" }}>{notice}</p>}
       <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
         <p className="mt-1 text-sm muted">
@@ -480,13 +484,29 @@ function QuoteSection({
           className="input"
           rows={4}
           value={captureText}
-          onChange={(e) => setCaptureText(e.target.value)}
+          onChange={(e) => {
+            setCaptureText(e.target.value);
+            captureTextRef.current = e.target.value;
+          }}
           placeholder="Replace the bathroom fan, about two hours. Fan unit was $89, vent kit $24. Also patch the drywall around it, roughly 2 by 2 feet."
         />
         <div className="mt-2 row-wrap">
-          <MicButton label="estimate" onAppend={(chunk) => setCaptureText((p) => appendDictated(p, chunk))} />
+          <MicButton
+            label="estimate"
+            onAppend={(chunk) => {
+              captureTextRef.current = appendDictated(captureTextRef.current, chunk);
+              setCaptureText(captureTextRef.current);
+            }}
+            onStop={({ manual }) => {
+              // No auto-draft: words land, Rob checks them, then taps.
+              if (manual && captureTextRef.current.trim()) {
+                setReadyToDraft(true);
+                setNotice("Got it — check the words above, then tap Draft estimate items.");
+              }
+            }}
+          />
           <PrimaryBtn ariaLabel="Draft estimate items from this note" disabled={captureBusy} onClick={() => void draftFromCapture()}>
-            {captureBusy ? "Drafting…" : "Draft estimate items"}
+            {captureBusy ? "Drafting…" : readyToDraft ? "👉 Draft estimate items" : "Draft estimate items"}
           </PrimaryBtn>
           <GhostBtn ariaLabel="Add job photos to the estimate" disabled={photoBusy} onClick={() => captureFileRef.current?.click()}>
             {photoBusy ? "Saving photos…" : "📷 Add photos"}
@@ -1067,22 +1087,30 @@ function VoiceSection({
   onChange: () => void;
 }) {
   const [text, setText] = useState("");
+  const textRef = useRef("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
-    if (!text.trim()) {
+    const transcript = textRef.current.trim();
+    if (!transcript) {
       setError("Talk or type the note first.");
       return;
     }
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
-    await capture("voice_note", { jobId, transcript: text.trim(), memberName });
+    setNote(null);
+    await capture("voice_note", { jobId, transcript, memberName });
     setText("");
+    textRef.current = "";
     setNote(
-      "Note saved. When it syncs, the Advisor pulls out draft line items for the office to approve — nothing is priced or sent without a human check.",
+      "✓ Note saved. When it syncs, the Advisor pulls out draft line items for the office to approve — nothing is priced or sent without a human check.",
     );
+    busyRef.current = false;
     setBusy(false);
     onChange();
   };
@@ -1091,23 +1119,37 @@ function VoiceSection({
     <Section title="Field notes">
       <Card>
         <label className="label" htmlFor="voice-note">
-          What happened on site? (tap the mic and talk, or type)
+          What happened on site? (tap the mic, talk, tap stop — it saves itself. Or type.)
         </label>
         <textarea
           id="voice-note"
           className="input"
           rows={3}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            textRef.current = e.target.value;
+          }}
           placeholder="Took two and a half hours. Replaced the bathroom fan, $89 at Home Depot, plus a vent kit for $24. Customer also wants the porch light looked at next visit."
         />
         <div className="mt-2 row-wrap">
-          <MicButton label="field note" onAppend={(chunk) => setText((p) => appendDictated(p, chunk))} />
+          <MicButton
+            label="field note"
+            onAppend={(chunk) => {
+              textRef.current = appendDictated(textRef.current, chunk);
+              setText(textRef.current);
+            }}
+            onStop={({ manual }) => {
+              // Tapping stop saves the note — no second tap to find.
+              // Empty box saves nothing.
+              if (manual && textRef.current.trim()) void save();
+            }}
+          />
           <PrimaryBtn ariaLabel="Save voice note" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : "Save note → draft items"}
           </PrimaryBtn>
         </div>
-        {note && <p className="notice">{note}</p>}
+        {note && <p className="notice" role="status">{note}</p>}
         <ErrBox error={error} />
       </Card>
       {data.voiceNotes.length > 0 && (
@@ -1243,7 +1285,7 @@ function CostsSection({
             Log cost
           </PrimaryBtn>
         </div>
-        {note && <p className="notice">{note}</p>}
+        {note && <p className="notice" role="status">{note}</p>}
         <ErrBox error={error} />
       </Card>
     </Section>
@@ -1318,7 +1360,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                       </p>
                       <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                         Paid {money(inv.paidCents)} · Balance{" "}
-                        <strong className="accent-text money-amt">{money(balance)}</strong>
+                        <strong className="money-amt">{money(balance)}</strong>
                         {inv.issuedDate && displayStatus !== "draft" ? ` · Issued ${inv.issuedDate}` : ""}
                         {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
                       </p>
@@ -1611,7 +1653,7 @@ function ClientTextsSection({ jobId, data, onChange }: { jobId: number; data: Jo
           </PrimaryBtn>
         </div>
       </div>
-      {notice && <p className="notice">{notice}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
       <ErrBox error={error} />
       {data.updates.length > 0 && (
         <ul className="list">

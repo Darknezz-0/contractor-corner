@@ -1,8 +1,9 @@
 /* Field-N-Desk — black / silver / red, matching the FND logo.
-   One palette in both system modes; no green/blue/purple anywhere.
    Silver carries everyday chrome (text, borders, work states); red
-   is the action and money color (buttons, active states, profit),
-   exactly like the logo's red N. */
+   is the action color (buttons, active states), exactly like the
+   logo's red N. Rob's rule: red text only when something is wrong
+   or failing — success/confirmation is calm green, waiting/attention
+   is amber or neutral, never red. */
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap');
 
 :root {
@@ -22,6 +23,10 @@
   /* Muted rose for losses/errors, kept paler than the accent red so
      negative money never reads as the brand/action color. */
   --red: #e08a7a;
+  /* Calm green: success, saved, positive money. Amber: waiting or
+     needs-attention states that are not errors. */
+  --green: #5fce8a;
+  --warn: #e8b34b;
   --radius: 8px;
   --font-display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
 }
@@ -45,6 +50,8 @@ img { max-width: 100%; }
 .font-display { font-family: var(--font-display); }
 .muted { color: var(--dim); }
 .error { color: #ff9d9d; }
+.ok-text { color: var(--green); }
+.warn-text { color: var(--warn); }
 .accent-text { color: var(--accent-bright); }
 .accent-bright-text { color: var(--accent-bright); }
 .center { text-align: center; }
@@ -186,11 +193,12 @@ img { max-width: 100%; }
   margin-top: 0.5rem;
   border-radius: var(--radius);
   background: var(--surface2);
-  color: var(--green, #2e9e5b);
+  color: var(--green);
   padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
 }
-.notice { margin-top: 0.5rem; font-size: 0.875rem; color: var(--accent); }
+/* Success / status / confirmation messages — green, never red. */
+.notice { margin-top: 0.5rem; font-size: 0.875rem; color: var(--green); }
 .input {
   width: 100%;
   max-width: 100%;
