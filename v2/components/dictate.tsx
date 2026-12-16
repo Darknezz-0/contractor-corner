@@ -2,9 +2,12 @@
 
 // Real mic button for dictate boxes, using the browser's built-in
 // speech recognition (Web Speech API) where the phone supports it.
-// Tap to start, tap again to stop; final transcript chunks append to
-// the text box as you talk. Where it isn't supported, say so plainly
-// and point at the keyboard mic instead of pretending.
+// Tap to start, tap again to stop; transcript appends to the text box
+// as you talk. Samsung/Chrome quirk: recognition often ends early
+// with only interim (not final) results, or a silent no-speech end —
+// so interim words are committed on end, early ends restart while the
+// user still wants to talk, and an empty result says so out loud
+// instead of failing silently.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -35,6 +38,8 @@ function recognitionCtor(): (new () => Recognition) | null {
   return typeof ctor === "function" ? (ctor as new () => Recognition) : null;
 }
 
+const MAX_RESTARTS = 5;
+
 export function MicButton({
   onAppend,
   label = "Dictate",
@@ -49,25 +54,44 @@ export function MicButton({
   const recRef = useRef<Recognition | null>(null);
   const appendRef = useRef(onAppend);
   appendRef.current = onAppend;
+  const wantRef = useRef(false); // user intent: still wants to talk
+  const interimRef = useRef("");
+  const gotWordsRef = useRef(false);
+  const restartsRef = useRef(0);
+  const fatalRef = useRef(false);
 
   useEffect(() => {
     setSupported(recognitionCtor() !== null);
     return () => {
+      wantRef.current = false;
       recRef.current?.abort();
       recRef.current = null;
     };
   }, []);
 
-  const stop = () => {
-    recRef.current?.stop();
-    setListening(false);
+  const commitInterim = () => {
+    const said = interimRef.current.trim();
+    if (said) {
+      appendRef.current(said);
+      gotWordsRef.current = true;
+    }
+    interimRef.current = "";
     setInterim("");
   };
 
-  const start = () => {
+  const finish = () => {
+    commitInterim();
+    wantRef.current = false;
+    setListening(false);
+    recRef.current = null;
+    if (!gotWordsRef.current && !fatalRef.current) {
+      setError("Didn't catch that — no words came through. Tap the mic and talk right away, or use your keyboard's mic.");
+    }
+  };
+
+  const launch = () => {
     const Ctor = recognitionCtor();
     if (!Ctor) return;
-    setError(null);
     const rec = new Ctor();
     rec.continuous = true;
     rec.interimResults = true;
@@ -79,31 +103,76 @@ export function MicButton({
         if (!r) continue;
         const said = r[0].transcript.trim();
         if (!said) continue;
-        if (r.isFinal) appendRef.current(said);
-        else live = said;
+        if (r.isFinal) {
+          appendRef.current(said);
+          gotWordsRef.current = true;
+          interimRef.current = "";
+        } else {
+          live = said;
+        }
       }
+      interimRef.current = live;
       setInterim(live);
     };
     rec.onerror = (e) => {
-      setListening(false);
-      setInterim("");
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        setError("Mic permission was blocked. Allow the microphone for this site, or tap your keyboard's mic and talk.");
-      } else if (e.error !== "aborted" && e.error !== "no-speech") {
-        setError("Dictation stopped. Tap the mic to try again, or use your keyboard's mic.");
+        fatalRef.current = true;
+        wantRef.current = false;
+        setError("Mic permission was blocked. Allow the microphone for this site in your browser settings, or tap your keyboard's mic and talk.");
+      } else if (e.error === "audio-capture") {
+        fatalRef.current = true;
+        wantRef.current = false;
+        setError("No microphone found. Check the phone mic, or type it in.");
+      } else if (e.error === "network") {
+        fatalRef.current = true;
+        wantRef.current = false;
+        setError("Dictation needs internet on this phone and it dropped. Reconnect and tap the mic again, or use your keyboard's mic.");
       }
+      // no-speech / aborted: onend decides restart vs finish.
     };
     rec.onend = () => {
-      setListening(false);
-      setInterim("");
-      recRef.current = null;
+      if (recRef.current !== rec) return;
+      if (wantRef.current && !fatalRef.current && restartsRef.current < MAX_RESTARTS) {
+        restartsRef.current += 1;
+        commitInterim();
+        launch();
+        return;
+      }
+      finish();
     };
     recRef.current = rec;
     try {
       rec.start();
       setListening(true);
     } catch {
+      fatalRef.current = true;
+      wantRef.current = false;
+      setListening(false);
       setError("Dictation couldn't start. Tap your keyboard's mic and talk instead.");
+    }
+  };
+
+  const start = () => {
+    setError(null);
+    gotWordsRef.current = false;
+    fatalRef.current = false;
+    restartsRef.current = 0;
+    interimRef.current = "";
+    wantRef.current = true;
+    launch();
+  };
+
+  const stop = () => {
+    wantRef.current = false;
+    commitInterim();
+    try {
+      recRef.current?.stop();
+    } catch {
+      /* already ended */
+    }
+    setListening(false);
+    if (!gotWordsRef.current && !fatalRef.current) {
+      setError("Didn't catch that — no words came through. Tap the mic and talk right away, or use your keyboard's mic.");
     }
   };
 

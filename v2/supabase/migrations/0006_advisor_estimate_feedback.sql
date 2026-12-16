@@ -1,4 +1,4 @@
--- Contractor Corner — Supabase migration 0006: Advisor estimate feedback
+-- Field-N-Desk — Supabase migration 0006: Advisor estimate feedback
 --
 -- Adds a distinct alert type for model-backed estimate feedback so it can
 -- be deduped/suppressed by frozen document independently of the rules-only
