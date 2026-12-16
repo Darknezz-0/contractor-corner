@@ -166,10 +166,10 @@ export async function claimableWorkspace(): Promise<WorkspaceRow | null> {
   return null;
 }
 
-/** The free-tier job limit for a workspace (setting, default 5). */
+/** The free-tier job limit for a workspace (setting, default 4 — locked Dec 16, 2026). */
 export function workspaceFreeJobLimit(ws: WorkspaceRow): number {
   const n = ws.free_job_limit;
-  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 5;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 4;
 }
 
 /** True when the workspace has an active (or trialing) subscription. */

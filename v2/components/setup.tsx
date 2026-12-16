@@ -802,7 +802,7 @@ function BillingSection() {
       <p className="text-sm" style={{ margin: 0 }}>
         Subscription: <strong>{b.status ?? "none"}</strong>
         {b.currentPeriodEnd ? ` · current period ends ${b.currentPeriodEnd.slice(0, 10)}` : ""}
-        {b.hasSubscription ? "" : " · free plan (5 jobs a month)"}
+        {b.hasSubscription ? "" : " · free plan (4 jobs a month)"}
       </p>
       <p className="mt-1 text-xs muted">
         The paid plan is $99 a month month-to-month, or $75 a month billed annually ($900 a year), and lifts the job limit. Checkout runs in Stripe test

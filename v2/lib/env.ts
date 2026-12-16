@@ -50,8 +50,8 @@ export function workspaceStorageCapBytes(): number {
 }
 
 export function freeJobLimit(): number {
-  const n = Number(process.env.NEXT_PUBLIC_FREE_JOB_LIMIT ?? 5);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5;
+  const n = Number(process.env.NEXT_PUBLIC_FREE_JOB_LIMIT ?? 4);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 4;
 }
 
 /** True when the required Supabase env vars are present (no values read). */

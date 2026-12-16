@@ -173,7 +173,7 @@ export async function pushCaptures(input: z.infer<typeof pushCapturesRequest>) {
           const title = String(p.title ?? "").trim();
           if (!title) throw new Error("The queued job has no title.");
           // Free-tier limit (same check as the online saveJob): a free
-          // workspace that already used its 5 jobs this month gets this
+          // workspace that already used its 4 jobs this month gets this
           // capture refused, not silently created. The outbox row stays
           // `failed` with the limit message, so the job is queued until
           // the month resets or the workspace upgrades — the next sync

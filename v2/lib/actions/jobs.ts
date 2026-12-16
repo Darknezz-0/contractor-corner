@@ -3,7 +3,7 @@
 // CHANGES from v2:
 // - `saveJob` ENFORCES the free-tier limit server-side (v2 counted it
 //   and displayed it but never enforced it). Creating a job beyond the
-//   workspace's limit (default 5/month, a workspace setting) is rejected
+//   workspace's limit (default 4/month, a workspace setting) is rejected
 //   with a plain-language message pointing at Billing — unless the
 //   workspace has an active subscription (unlimited). BTYH's test
 //   workspace can be set to paid/unlimited. Editing an existing job is

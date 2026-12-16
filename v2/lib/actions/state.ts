@@ -118,7 +118,7 @@ export async function getState() {
     jobsThisMonth,
     features: ws ? workspaceFeatures(ws, members.length) : presetForSize("solo"),
     businessSize: (isBusinessSize(ws?.business_size) ? ws.business_size : null) as BusinessSize | null,
-    freeJobLimit: ws ? workspaceFreeJobLimit(ws) : 5,
+    freeJobLimit: ws ? workspaceFreeJobLimit(ws) : 4,
     subscriptionStatus: ws?.subscription_status ?? null,
     isPaid: ws ? workspaceIsPaid(ws) : false,
   };

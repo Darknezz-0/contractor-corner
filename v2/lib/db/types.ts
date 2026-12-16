@@ -7,7 +7,7 @@
 //
 // Columns marked OPTIONAL are read with `select("*")` and defaulted in
 // code when the migration has not added them yet:
-// - workspaces.free_job_limit (default 5) and workspaces.is_paid — the
+// - workspaces.free_job_limit (default 4) and workspaces.is_paid — the
 //   free-tier limit is a workspace setting (see saveJob).
 // - workspaces.storage_used_bytes, stripe_* / subscription_* — added by
 //   the spec's workspaces shape; read the same way.
