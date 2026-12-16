@@ -51,6 +51,14 @@ export function SetupView() {
   }, [formInit, state]);
 
   const isOffice = state?.role === "office";
+  const groups = [
+    { id: "account", label: "Account" },
+    { id: "features", label: "Features" },
+    ...(state?.features.team ? [{ id: "team", label: "Team" }] : []),
+    ...(state?.features.advisorAlerts ? [{ id: "advisor", label: "Advisor" }] : []),
+    ...(isOffice ? [{ id: "billing", label: "Billing" }] : []),
+    { id: "data", label: "Data & sync" },
+  ];
 
   const saveWs = async () => {
     setError(null);
@@ -111,6 +119,27 @@ export function SetupView() {
     }
   };
 
+  // Collapsible groups: first open, rest closed; jump chips expand + scroll.
+  const [open, setOpen] = useState<Record<string, boolean>>({ account: true });
+  const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+  const jumpTo = (id: string) => {
+    setOpen((o) => ({ ...o, [id]: true }));
+    requestAnimationFrame(() =>
+      document.getElementById(`setup-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  };
+  // Deep links (#sync, #sync-conflicts) open Data & sync, then scroll.
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash.startsWith("#sync")) {
+      setOpen((o) => ({ ...o, data: true }));
+      const t = setTimeout(
+        () => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" }),
+        150,
+      );
+      return () => clearTimeout(t);
+    }
+  }, []);
+
   const providerRows: { label: string; value: string; note: string }[] = state
     ? [
         {
@@ -160,7 +189,16 @@ export function SetupView() {
       <h2 className="page-title center" style={{ marginTop: "0.5rem" }}>Setup</h2>
       <ErrBox error={error} />
 
-      <Section title="Your account">
+      <nav className="setup-jump" aria-label="Jump to a Setup section">
+        {groups.map((g) => (
+          <button key={g.id} type="button" className="filter-btn" aria-pressed={!!open[g.id]} onClick={() => jumpTo(g.id)}>
+            {g.label}
+          </button>
+        ))}
+      </nav>
+
+      <SetupGroup id="account" title="Account & business" desc="Who you are, your business name and trade." open={!!open.account} onToggle={() => toggle("account")}>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Your account</p>
         <Card>
           <p className="text-sm" style={{ margin: 0 }}>
             Signed in as <strong>{state?.accountName}</strong> ·{" "}
@@ -183,9 +221,7 @@ export function SetupView() {
             </p>
           )}
         </Card>
-      </Section>
-
-      <Section title="Your business">
+        <p className="section-title" style={{ fontSize: "1rem", marginTop: "1rem" }}>Your business</p>
         <Card>
           {isOffice ? (
             <form
@@ -218,9 +254,9 @@ export function SetupView() {
             </p>
           )}
         </Card>
-      </Section>
+      </SetupGroup>
 
-      <Section title="Features">
+      <SetupGroup id="features" title="Features" desc="Turn parts of the app on or off to fit your business." open={!!open.features} onToggle={() => toggle("features")}>
         <FeaturesSection
           features={state.features}
           businessSize={state.businessSize}
@@ -228,10 +264,10 @@ export function SetupView() {
           onSaved={() => void stateLoad.reload()}
           onError={setError}
         />
-      </Section>
+      </SetupGroup>
 
       {state.features.team && (
-      <Section title="Team — who can get in">
+      <SetupGroup id="team" title="Team & invite code" desc="Who can get in, and the code they join with." open={!!open.team} onToggle={() => toggle("team")}>
         <p className="mb-2 text-sm muted">
           Only people with an account in this business can see its jobs. A teammate opens the
           app, makes their account, and joins with the invite code — they never see another
@@ -303,29 +339,30 @@ export function SetupView() {
             </li>
           ))}
         </ul>
-      </Section>
+      </SetupGroup>
+      )}
 
+      {state.features.advisorAlerts && (
+      <SetupGroup id="advisor" title="Advisor" desc="What the Advisor watches for, and its alerts for you to answer." open={!!open.advisor} onToggle={() => toggle("advisor")}>
+          <p className="section-title" style={{ fontSize: "1rem", marginTop: "0.75rem" }}>Advisor settings</p>
+          <AdvisorPreferencesSection isOffice={isOffice} />
+          <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>Advisor alerts</p>
+          <p className="text-sm muted">Things the Advisor flagged for a human to answer. Answering one keeps you right here.</p>
+          <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
+
+      </SetupGroup>
       )}
 
       {isOffice && (
-        <Section title="Your data — take it with you">
-          <Card>
-            <p className="text-sm" style={{ margin: 0 }}>
-              Download everything this business has in the app: customers, jobs with their
-              quote/cost/profit, and the full money ledger — as spreadsheets you can open
-              anywhere.
-            </p>
-            <div className="mt-2">
-              <PrimaryBtn ariaLabel="Download my business data as spreadsheets" disabled={exportBusy} onClick={() => void doExport()}>
-                {exportBusy ? "Preparing…" : "Download my data"}
-              </PrimaryBtn>
-            </div>
-            {exportNote && <p className="notice">{exportNote}</p>}
-          </Card>
-        </Section>
+      <SetupGroup id="billing" title="Billing" desc="Your Field-N-Desk subscription and plan." open={!!open.billing} onToggle={() => toggle("billing")}>
+          <BillingSection />
+
+      </SetupGroup>
       )}
 
-      <Section title="Sync — offline field captures" id="sync">
+      <SetupGroup id="data" title="Data & sync" desc="Offline captures waiting to sync, conflicts, and connected services." open={!!open.data} onToggle={() => toggle("data")}>
+        <div id="sync" style={{ scrollMarginTop: "6rem" }}>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Sync — offline field captures</p>
         <Card>
           <p className="text-sm" style={{ margin: 0 }}>
             <strong>{pendingCount}</strong> capture{pendingCount === 1 ? "" : "s"} on this phone
@@ -363,27 +400,8 @@ export function SetupView() {
           )}
         </Card>
         <SyncConflictsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
-      </Section>
-
-      {state.features.advisorAlerts && (
-        <>
-          <Section title="Advisor settings">
-            <AdvisorPreferencesSection isOffice={isOffice} />
-          </Section>
-
-          <Section title="Advisor alerts">
-            <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
-          </Section>
-        </>
-      )}
-
-      {isOffice && (
-        <Section title="Billing">
-          <BillingSection />
-        </Section>
-      )}
-
-      <Section title="Connected services">
+        </div>
+        <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>Connected services</p>
         <ul className="list">
           {providerRows.map((p) => (
             <li key={p.label}>
@@ -401,7 +419,25 @@ export function SetupView() {
           Built so each service can be swapped later (different storage, card payments, real
           texting) without rebuilding the app or moving your data.
         </p>
-      </Section>
+      </SetupGroup>
+
+      {isOffice && (
+        <Section title="Download my data">
+          <Card>
+            <p className="text-sm" style={{ margin: 0 }}>
+              Download everything this business has in the app: customers, jobs with their
+              quote/cost/profit, and the full money ledger — as spreadsheets you can open
+              anywhere.
+            </p>
+            <div className="mt-2">
+              <PrimaryBtn ariaLabel="Download my business data as spreadsheets" disabled={exportBusy} onClick={() => void doExport()}>
+                {exportBusy ? "Preparing…" : "Download my data"}
+              </PrimaryBtn>
+            </div>
+            {exportNote && <p className="notice">{exportNote}</p>}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Sign out">
         <Card>
@@ -417,6 +453,26 @@ export function SetupView() {
         </Card>
       </Section>
     </div>
+  );
+}
+
+function SetupGroup({
+  id, title, desc, open, onToggle, children,
+}: {
+  id: string; title: string; desc: string; open: boolean;
+  onToggle: () => void; children: React.ReactNode;
+}) {
+  return (
+    <section className="section setup-group" id={`setup-${id}`}>
+      <button type="button" className="setup-group-head" aria-expanded={open} onClick={onToggle}>
+        <span>
+          <span className="section-title" style={{ display: "block" }}>{title}</span>
+          <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>{desc}</span>
+        </span>
+        <span aria-hidden className="setup-group-chevron">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && <div className="setup-group-body">{children}</div>}
+    </section>
   );
 }
 

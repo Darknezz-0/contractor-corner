@@ -414,7 +414,7 @@ export function AdvisorAlertsSection({ onOpenJob }: { onOpenJob: (jobId: number)
     <div>
       {!alerts.data.advisorEnabled && (
         <p className="text-sm muted">
-          The Advisor is off — no checks are running. Turn it back on in Advisor settings above.
+          The Advisor is off — no checks are running. Turn it back on in Advisor settings in this section.
         </p>
       )}
       <div className="filter-row">
@@ -458,7 +458,7 @@ export function AdvisorAlertsSection({ onOpenJob }: { onOpenJob: (jobId: number)
                     alertId={a.id}
                     checkType={a.checkType}
                     jobId={a.jobId}
-                    onAnswered={() => void alerts.reload()}
+                    onAnswered={() => undefined}
                   />
                 )}
                 {a.jobId != null && (

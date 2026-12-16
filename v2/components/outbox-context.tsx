@@ -150,10 +150,16 @@ export function useLoad<T>(fn: () => Promise<T>) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const hasData = useRef(false);
   const reload = useCallback(async () => {
-    setLoading(true);
+    // Only the first load shows a loading stub. Background reloads
+    // keep the current content on screen — swapping a tall list for
+    // "Loading…" collapses the page and the scroll position jumps
+    // (Rob: answering an Advisor alert landed him on Billing).
+    if (!hasData.current) setLoading(true);
     try {
       setData(await fnRef.current());
+      hasData.current = true;
       setError(null);
     } catch (e) {
       setError(errText(e));
