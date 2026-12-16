@@ -28,7 +28,7 @@ import {
   getJobRow,
   logEvent,
 } from "@/lib/db/helpers";
-import { requireOffice, requireSess } from "@/lib/db/session";
+import { requireOffice, requireSess, workspaceFeatures } from "@/lib/db/session";
 import { runOverrunCheck } from "@/lib/advisor/checks";
 import { storageAdapter } from "@/lib/adapters/storage";
 import { workspaceStorageCapBytes } from "@/lib/env";
@@ -53,13 +53,20 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
   const sess = await requireSess();
   const client = await db();
   await getJobRow(sess, args.jobId);
-  // Field-added items always wait for office approval, whatever the
-  // client asked for — the office owns pricing and approval.
-  const status = sess.role === "office" ? args.status : "draft";
+  // Field-added items wait for office approval — except the owner's
+  // own adds when approvals are turned off (solo preset). Field
+  // helpers still draft, and field never sets prices either way.
+  const autoApprove =
+    sess.role === "office" ||
+    (sess.isOwner && !workspaceFeatures(sess.workspace).approvals);
+  const status = autoApprove ? args.status : "draft";
   const values = {
     description: args.description.trim(),
     qty: args.qty,
-    unit_price_cents: args.unitPriceCents,
+    // Field never sets a price: new field items start unpriced (the
+    // office prices them at approval); on edit the existing price is
+    // preserved below so a field edit can't wipe an office price.
+    unit_price_cents: sess.role === "office" ? args.unitPriceCents : 0,
     kind: args.kind,
     status,
   };
@@ -75,8 +82,11 @@ export async function saveLineItem(input: z.infer<typeof saveLineItemRequest>) {
     if (before && before.status === "approved" && sess.role !== "office") {
       throw new Error("That item is already approved — ask the office to change it.");
     }
-    if (before && before.status === "draft" && status === "approved") {
+    if (before && before.status === "draft" && status === "approved" && !autoApprove) {
       requireOffice(sess);
+    }
+    if (before && sess.role !== "office") {
+      values.unit_price_cents = before.unit_price_cents;
     }
     const { error } = await client
       .from("line_items")
@@ -358,20 +368,29 @@ export async function addLineItemFromPriceBook(
       unit_price_cents: pbItem.unit_price_cents,
       kind: pbItem.kind,
       source: "price_book",
-      status: sess.role === "office" ? "approved" : "draft",
+      status:
+        sess.role === "office" ||
+        (sess.isOwner && !workspaceFeatures(sess.workspace).approvals)
+          ? "approved"
+          : "draft",
       price_book_version: (books as { version?: number } | null)?.version ?? null,
     })
     .select("id")
     .single();
   if (insErr) throw dbError("Adding the item", insErr);
   const row = inserted as { id: number };
+  const pbStatus =
+    sess.role === "office" ||
+    (sess.isOwner && !workspaceFeatures(sess.workspace).approvals)
+      ? "approved"
+      : "draft";
   await logEvent(
     sess,
     args.jobId,
     "item_added",
-    sess.role === "office"
+    pbStatus === "approved"
       ? `Item added from price book: ${pbItem.description}`
       : `Draft item from price book sent for office review: ${pbItem.description}`,
   );
-  return { id: row.id, status: sess.role === "office" ? "approved" : "draft" };
+  return { id: row.id, status: pbStatus };
 }

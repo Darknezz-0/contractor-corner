@@ -36,6 +36,9 @@ function nextStepHint(d: JobDetailData, role: Role): string {
   if (j.archived) return "This job is archived — it's out of the working lists, but every record is kept.";
   switch (j.status) {
     case "lead":
+      if (role === "field") {
+        return "Talk through the work below — the office checks and prices the draft items.";
+      }
       return d.totals.quoteCents <= 0
         ? "Build the estimate below — add the work and the prices."
         : "Estimate's ready. Move it to Quoted, or issue the estimate to freeze the copy you send.";
@@ -221,7 +224,7 @@ export function JobDetail({
     ...(role === "office"
       ? [
           { id: "invoices", label: "Invoices" },
-          { id: "texts", label: "Texts" },
+          ...(d.features.customerTexts ? [{ id: "texts", label: "Texts" }] : []),
         ]
       : []),
     { id: "history", label: "History" },
@@ -241,7 +244,7 @@ export function JobDetail({
           <p className="mt-1 text-sm muted" style={{ margin: "0.25rem 0 0" }}>
             {j.customerName}
             {j.address ? ` · ${j.address}` : ""}
-            {j.scheduledDate ? ` · Scheduled ${j.scheduledDate}` : ""}
+            {d.features.scheduling && j.scheduledDate ? ` · Scheduled ${j.scheduledDate}` : ""}
           </p>
           {j.description && <p className="mt-1 text-sm" style={{ margin: "0.25rem 0 0" }}>{j.description}</p>}
         </div>
@@ -331,7 +334,7 @@ export function JobDetail({
           <InvoiceSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
         </div>
       )}
-      {role === "office" && (
+      {role === "office" && d.features.customerTexts && (
         <div id="jobsec-texts" className="jobsec">
           <ClientTextsSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
         </div>
@@ -536,7 +539,7 @@ function QuoteSection({
 
       <LineItemForm jobId={jobId} role={role} onDone={onChange} />
 
-      {bookItems.length > 0 && (
+      {data.features.priceBook && bookItems.length > 0 && (
         <Card>
           <p className="section-title" style={{ fontSize: "1rem" }}>Add from price book</p>
           <div className="mt-2 form-row">
@@ -711,7 +714,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
     <li style={{ borderRadius: "var(--radius)", background: "var(--surface2)", padding: "0.625rem" }}>
       <p className="text-sm" style={{ fontWeight: 500, margin: 0 }}>
         {item.description}{" "}
-        {item.unitPriceCents === 0 && <span className="tag">Needs a price</span>}
+        {role === "office" && item.unitPriceCents === 0 && <span className="tag">Needs a price</span>}
       </p>
       <p className="text-xs muted" style={{ textTransform: "capitalize", margin: 0 }}>
         {item.kind} ·{" "}
@@ -722,7 +725,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
             : "added by the field crew"}
         {" · "}
         {item.qty} × {role === "office" ? money(item.unitPriceCents) : "office prices it"}
-        {item.unitPriceCents === 0 ? " · no price was stated — check this line" : ""}
+        {role === "office" && item.unitPriceCents === 0 ? " · no price was stated — check this line" : ""}
       </p>
       {role === "office" ? (
         <div className="mt-2 form-row">
@@ -1172,7 +1175,11 @@ function CostsSection({
     await capture("cost", { jobId, description: description.trim(), amountCents: cents, kind });
     setDescription("");
     setAmount("");
-    setNote("Saved — it syncs to the shared books and counts against this job's profit.");
+    setNote(
+      role === "office"
+        ? "Saved — it syncs to the shared books and counts against this job's profit."
+        : "Saved — it syncs to the office books.",
+    );
     onChange();
   };
 
@@ -1180,7 +1187,9 @@ function CostsSection({
     <Section title="Costs">
       {data.costs.length === 0 ? (
         <p className="text-sm muted">
-          No costs logged. Receipts and labor you pay out go here so profit stays honest.
+          {role === "office"
+            ? "No costs logged. Receipts and labor you pay out go here so profit stays honest."
+            : "No costs logged yet. Log receipts and materials here and the office books pick them up."}
         </p>
       ) : (
         <ul className="list">
@@ -1192,7 +1201,9 @@ function CostsSection({
                   <span className="text-xs muted" style={{ textTransform: "capitalize" }}>· {c.kind}</span>
                 </p>
                 <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
-                  <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>{money(c.amountCents)}</p>
+                  {role === "office" && (
+                    <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>{money(c.amountCents)}</p>
+                  )}
                   {role === "office" && (
                     <GhostBtn ariaLabel={`Remove cost ${c.description}`} disabled={deletingId === c.id} onClick={() => void del(c.id)}>
                       ✕
@@ -1256,7 +1267,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
     }
   };
 
-  const setStatus = async (invoiceId: number, status: "draft" | "sent" | "overdue") => {
+  const setStatus = async (invoiceId: number, status: "sent" | "overdue") => {
     setError(null);
     try {
       await updateInvoiceStatus({ invoiceId, status });
@@ -1273,8 +1284,8 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
         <Card>
           <p className="text-sm muted">
             No invoice yet. An invoice is built from the approved estimate items above (
-            {money(data.totals.quoteCents)} right now), and its lines are frozen the moment
-            it&apos;s created.
+            {money(data.totals.quoteCents)} right now). Creating it issues it — lines frozen,
+            counted as owed right away — then mark it overdue if it goes past due.
           </p>
           <div className="mt-2 form-row">
             <div>
@@ -1338,11 +1349,6 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                       {inv.status !== "overdue" && (
                         <GhostBtn ariaLabel={`Mark invoice ${inv.number} overdue`} onClick={() => void setStatus(inv.id, "overdue")}>
                           Mark overdue
-                        </GhostBtn>
-                      )}
-                      {inv.status !== "draft" && (
-                        <GhostBtn ariaLabel={`Move invoice ${inv.number} back to draft`} onClick={() => void setStatus(inv.id, "draft")}>
-                          Back to draft
                         </GhostBtn>
                       )}
                     </div>
@@ -1770,10 +1776,12 @@ function EditJobSection({ data, onChange }: { data: JobDetailData; onChange: () 
               <label className="label" htmlFor="edit-job-address">Job address</label>
               <input id="edit-job-address" className="input" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
+            {data.features.scheduling && (
             <div>
               <label className="label" htmlFor="edit-job-date">Scheduled date</label>
               <input id="edit-job-date" type="date" className="input" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
             </div>
+            )}
           </div>
           <ErrBox error={error} />
           <div className="row-wrap">

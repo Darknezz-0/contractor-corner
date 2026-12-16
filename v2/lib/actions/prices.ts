@@ -1,5 +1,8 @@
 // Price book actions — the standalone port of v2's §4.8 group.
-// getPriceBook is any role; createPriceBookVersion is office only.
+// getPriceBook is any role, but field accounts get item names/units
+// with prices zeroed (the job-page picker still works; the money
+// never reaches a field client). createPriceBookVersion is office
+// only.
 // Versions are never edited: saving creates a new version and
 // deactivates the old ones. `is_active` is a Postgres boolean here
 // (v2 used int 0/1).
@@ -8,12 +11,15 @@
 
 import { z } from "zod";
 import { db, dbError } from "@/lib/db/helpers";
-import { requireOffice, requireSess } from "@/lib/db/session";
+import { requireOffice, requireSess, workspaceFeatures } from "@/lib/db/session";
 import type { PriceBookItemRow, PriceBookRow } from "@/lib/db/types";
 
 /** All price-book versions (desc) + the active version's items. */
 export async function getPriceBook() {
   const sess = await requireSess();
+  if (!workspaceFeatures(sess.workspace).priceBook) {
+    return { versions: [], activeItems: [] };
+  }
   const client = await db();
   const { data: books, error } = await client
     .from("price_books")
@@ -44,7 +50,7 @@ export async function getPriceBook() {
       priceBookId: i.price_book_id,
       description: i.description,
       unit: i.unit,
-      unitPriceCents: i.unit_price_cents,
+      unitPriceCents: sess.role === "office" ? i.unit_price_cents : 0,
       kind: i.kind,
     }));
   }
@@ -89,6 +95,9 @@ export async function createPriceBookVersion(
   const args = createPriceBookVersionRequest.parse(input);
   const sess = await requireSess();
   requireOffice(sess);
+  if (!workspaceFeatures(sess.workspace).priceBook) {
+    throw new Error("The price book is turned off for this business — turn it on in Setup → Features.");
+  }
   const client = await db();
   const { data: books, error } = await client
     .from("price_books")

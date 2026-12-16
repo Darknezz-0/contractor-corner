@@ -1,7 +1,8 @@
 // Prices tab — versioned price book, ported from the v2 client
 // (App.tsx PricesView). Saving makes a NEW version — quotes already
-// built from an older version keep their original prices. Field
-// accounts can look, not change.
+// built from an older version keep their original prices. Office
+// only: the page redirects field logins, the tab is hidden for them,
+// and getPriceBook zeroes prices for field accounts.
 "use client";
 
 import { useState } from "react";
@@ -9,7 +10,7 @@ import { createPriceBookVersion, getPriceBook } from "@/lib/actions/prices";
 import { getState } from "@/lib/actions/state";
 import { useLoad } from "@/components/outbox-context";
 import { Card, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
-import { errText, money, parseDollars } from "@/lib/helpers";
+import { errText, parseDollars } from "@/lib/helpers";
 
 type PriceRow = { description: string; unit: string; price: string; kind: "labor" | "material" | "other" };
 
@@ -80,27 +81,12 @@ export function PricesView() {
           </div>
         </div>
       ) : role !== "office" ? (
-        <>
-          {(book.data?.activeItems.length ?? 0) === 0 ? (
-            <Card>
-              <p className="text-sm muted">No price book yet — the office sets the standard prices here.</p>
-            </Card>
-          ) : (
-            <ul className="list">
-              {(book.data?.activeItems ?? []).map((i) => (
-                <li key={i.id}>
-                  <Card className="row-between-center" style={{ padding: "0.5rem 0.75rem" }}>
-                    <p className="text-sm" style={{ margin: 0 }}>{i.description}</p>
-                    <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>
-                      {money(i.unitPriceCents)}/{i.unit}
-                    </p>
-                  </Card>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-2 text-xs muted">Prices are set by the office — field accounts can look, not change.</p>
-        </>
+        <Card>
+          <p className="text-sm muted">
+            Prices are set by the office. On a job, pick price-book items by name and the
+            office reviews them — no prices to worry about in the field.
+          </p>
+        </Card>
       ) : (
         <>
           {notice && <p className="notice">{notice}</p>}

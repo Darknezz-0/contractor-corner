@@ -32,8 +32,10 @@ import {
 import {
   requireOffice,
   requireSess,
+  workspaceFeatures,
 } from "@/lib/db/session";
 import { storageAdapter } from "@/lib/adapters/storage";
+import { redactMoneyText } from "@/lib/money";
 import type {
   ClientUpdateRow,
   CostRow,
@@ -84,9 +86,10 @@ export async function listJobs() {
       status: j.status,
       scheduledDate: j.scheduled_date,
       archived: j.archived_at != null,
-      quoteCents: totals.quoteCents,
-      costCents: totals.costCents,
-      profitCents: totals.profitCents,
+      // Field sees the work, never the money.
+      quoteCents: sess.role === "office" ? totals.quoteCents : 0,
+      costCents: sess.role === "office" ? totals.costCents : 0,
+      profitCents: sess.role === "office" ? totals.profitCents : 0,
       draftCount: ((items ?? []) as { status: string }[]).filter(
         (i) => i.status === "draft",
       ).length,
@@ -233,6 +236,11 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
     .order("id", { ascending: false });
   if (uErr) throw dbError("Loading client texts", uErr);
   const totals = await jobTotals(sess, job.id);
+  // Field sees the work, never the money: prices/costs zeroed,
+  // invoices, frozen documents and customer texts (all money-bearing,
+  // all office-only sections in the UI) withheld, history details
+  // scrubbed of dollar amounts. Office payload is unchanged.
+  const office = sess.role === "office";
   return {
     job: {
       id: job.id,
@@ -252,7 +260,7 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
       id: i.id,
       description: i.description,
       qty: Number(i.qty),
-      unitPriceCents: i.unit_price_cents,
+      unitPriceCents: office ? i.unit_price_cents : 0,
       kind: i.kind,
       source: i.source,
       status: i.status,
@@ -261,7 +269,7 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
     costs: ((jobCosts ?? []) as CostRow[]).map((c) => ({
       id: c.id,
       description: c.description,
-      amountCents: c.amount_cents,
+      amountCents: office ? c.amount_cents : 0,
       kind: c.kind,
     })),
     photos,
@@ -274,13 +282,13 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
           ? n.created_at
           : new Date(n.created_at).toISOString(),
     })),
-    invoices,
-    documents,
+    invoices: office ? invoices : [],
+    documents: office ? documents : [],
     events: ((eventRows ?? []) as { id: number; type: string; detail: string; actor_name: string; created_at: string }[]).map(
       (e) => ({
         id: e.id,
         type: e.type,
-        detail: e.detail,
+        detail: office ? e.detail : redactMoneyText(e.detail),
         actorName: e.actor_name,
         createdAt:
           typeof e.created_at === "string"
@@ -288,7 +296,7 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
             : new Date(e.created_at).toISOString(),
       }),
     ),
-    updates: ((updRows ?? []) as ClientUpdateRow[]).map((u) => ({
+    updates: (office ? ((updRows ?? []) as ClientUpdateRow[]) : []).map((u) => ({
       id: u.id,
       kind: u.kind,
       message: u.message,
@@ -298,7 +306,10 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
           ? u.created_at
           : new Date(u.created_at).toISOString(),
     })),
-    totals,
+    totals: office
+      ? totals
+      : { quoteCents: 0, draftCents: 0, costCents: 0, profitCents: 0 },
+    features: workspaceFeatures(sess.workspace),
   };
 }
 

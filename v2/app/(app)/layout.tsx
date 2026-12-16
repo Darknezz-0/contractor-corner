@@ -23,6 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       trade={state?.trade ?? ""}
       accountName={state?.accountName ?? session.accountName}
       role={state?.role ?? session.role ?? "office"}
+      features={state?.features}
     >
       {children}
     </AppShell>

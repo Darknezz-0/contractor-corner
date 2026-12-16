@@ -28,7 +28,7 @@
 
 import { z } from "zod";
 import { adminDb, dbError, logEvent } from "@/lib/db/helpers";
-import { requireOffice, requireSess } from "@/lib/db/session";
+import { requireOffice, requireSess, workspaceFeatures } from "@/lib/db/session";
 import {
   getAdvisorUsage as readAdvisorUsage,
 } from "@/lib/advisor/usage";
@@ -174,6 +174,9 @@ const answerAlertRequest = z.object({
 export async function answerAdvisorAlert(input: z.infer<typeof answerAlertRequest>) {
   const args = answerAlertRequest.parse(input);
   const sess = await requireSess();
+  // Alerts quote balances, costs and margins — office only, like the
+  // Money tab they surface on.
+  requireOffice(sess);
   const admin = adminDb();
   const { data: row, error } = await admin
     .from("advisor_alerts")
@@ -232,9 +235,20 @@ export async function answerAdvisorAlert(input: z.infer<typeof answerAlertReques
   return { ok: true as const, suggestDisableCheck };
 }
 
-/** Open + recently answered alerts for the Setup Advisor section. */
+/**
+ * Open + recently answered alerts for the Setup Advisor section.
+ * Field accounts get an empty list — alert messages/figures quote
+ * money, and field sees no money.
+ */
 export async function listAdvisorAlerts() {
   const sess = await requireSess();
+  if (!workspaceFeatures(sess.workspace).advisorAlerts) {
+    return { alerts: [], advisorEnabled: false };
+  }
+  if (sess.role !== "office") {
+    const prefs = await loadBusinessPrefs(sess);
+    return { alerts: [], advisorEnabled: prefs.advisor_enabled };
+  }
   const { data, error } = await adminDb()
     .from("advisor_alerts")
     .select("*")

@@ -70,7 +70,9 @@ export function PipelineBoard({
     };
   }).filter((r) => r.count > 0);
   if (rows.length === 0) return null;
-  const maxValue = Math.max(...rows.map((r) => r.value), 1);
+  // Field payloads carry no quote money, so their bars scale by job
+  // count instead of dollars.
+  const maxValue = Math.max(...rows.map((r) => (role === "office" ? r.value : r.count)), 1);
   return (
     <Card>
       <p className="section-title">Pipeline</p>
@@ -105,7 +107,7 @@ export function PipelineBoard({
               <span aria-hidden className="pipe-bar">
                 <span
                   style={{
-                    width: `${Math.max(4, Math.round((r.value / maxValue) * 100))}%`,
+                    width: `${Math.max(4, Math.round(((role === "office" ? r.value : r.count) / maxValue) * 100))}%`,
                     background: STATUS_DOT[r.status],
                   }}
                 />
@@ -250,7 +252,7 @@ export function JobsView() {
 
   return (
     <div>
-      {role === "office" && dash.data && <MoneyBoard dash={dash.data} />}
+      {role === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} />}
       {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={role} />}
       {state && (
         <p className="mt-2 text-xs muted">
@@ -274,6 +276,7 @@ export function JobsView() {
 
       {showForm && (
         <JobForm
+          scheduling={state.features.scheduling}
           capture={capture}
           queuedCustomers={queuedCustomers}
           onSaved={(id) => {
@@ -307,7 +310,7 @@ export function JobsView() {
       )}
 
       <div className="filter-row" role="group" aria-label="Filter jobs by status">
-        {FILTERS.map((f) => (
+        {FILTERS.filter((f) => state.features.scheduling || f.key !== "scheduled").map((f) => (
           <button
             key={f.key}
             type="button"
@@ -360,7 +363,7 @@ export function JobsView() {
                   <p className="mt-1 text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                     {j.customerName}
                     {j.address ? ` · ${j.address}` : ""}
-                    {j.scheduledDate ? ` · ${j.scheduledDate}` : ""}
+                    {state.features.scheduling && j.scheduledDate ? ` · ${j.scheduledDate}` : ""}
                     {j.archived ? " · Archived" : ""}
                   </p>
                   <div className="mt-2 row-wrap text-sm" style={{ gap: "0.25rem 1rem" }}>
@@ -410,11 +413,13 @@ export function JobsView() {
 }
 
 function JobForm({
+  scheduling,
   capture,
   queuedCustomers,
   onSaved,
   onQueued,
 }: {
+  scheduling: boolean;
   capture: CaptureFn;
   queuedCustomers: Capture[];
   onSaved: (id: number) => void;
@@ -568,6 +573,7 @@ function JobForm({
                 placeholder={picked?.address || "Street address"}
               />
             </div>
+            {scheduling && (
             <div>
               <label className="label" htmlFor="job-date">Scheduled date (optional)</label>
               <input
@@ -578,6 +584,7 @@ function JobForm({
                 onChange={(e) => setScheduledDate(e.target.value)}
               />
             </div>
+            )}
           </div>
           <ErrBox error={error} />
           <PrimaryBtn submit ariaLabel="Save new job" disabled={busy}>

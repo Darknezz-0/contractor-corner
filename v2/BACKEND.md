@@ -84,6 +84,17 @@ same day: `/sign-in` 200, `/` 307 to sign-in, unauthenticated
   workspace-1 bridge — no hard-coded id, no pre-sign-in data).
 - **Roles** live on `memberships.role` (`field` | `office`), one
   business per account (`UNIQUE(account_id)`).
+- **Field sees no money** (Phase 0 fix, 2026-12-15): the Money and
+  Prices tabs are hidden for field accounts and their pages redirect
+  to Jobs; server payloads redact money for field — `getDashboard`
+  zeroes the board and withholds unpaid/ledger/money follow-ups,
+  `listJobs`/`getJob` zero quote/cost/profit, line-item prices and
+  cost amounts, withhold invoices/documents/client texts, and scrub
+  dollar amounts from history details; `getPriceBook` zeroes prices
+  (names/units remain for the job-page picker); Advisor alerts are
+  office-only; estimate/payment client texts are office-only; field
+  line-item saves never set or overwrite a price. Office payloads are
+  unchanged. Covered by `tests/role-money.test.ts`.
 
 ## RLS assumptions (Worker 2's migrations must provide these)
 
@@ -205,8 +216,8 @@ limited. (v2 counted and displayed the limit but never enforced it.)
 | Action | Input | Output | Gate |
 | --- | --- | --- | --- |
 | `issueEstimate` | `{jobId}` | `{number, totalCents, lineCount}` | office; quote > 0; freezes lines; runs Advisor estimate checks on the frozen copy |
-| `createInvoice` | `{jobId, dueDate?}` | `{invoiceId, number, totalCents}` | office; quote > 0; status starts `draft`; ledger `invoice_issued`; `done` → `invoiced` |
-| `updateInvoiceStatus` | `{invoiceId, status: draft\|sent\|overdue}` | `{ok}` | office; `paid` is never an input |
+| `createInvoice` | `{jobId, dueDate?}` | `{invoiceId, number, totalCents}` | office; quote > 0; **born `sent`** with `issued_date` = today (creating = issuing: frozen copy + ledger `invoice_issued` + counts as owed immediately); `done` → `invoiced` |
+| `updateInvoiceStatus` | `{invoiceId, status: sent\|overdue}` | `{ok}` | office; `paid` is never an input and a paid invoice can't be moved by hand (refund reopens it); **no move back to draft** |
 | `recordPayment` | `{invoiceId, amountCents >0, method 1–30, paidDate 4–10}` | `{invoiceStatus, paidCents, balanceCents}` | office; **overpayment REJECTED** (CHANGE from v2); balance 0 → invoice `paid`, job `invoiced` → `paid` |
 | `recordRefund` | `{invoiceId, amountCents >0, method 1–30, note ≤300}` | `{invoiceStatus, paidCents, balanceCents}` | office; requires paid > 0, amount ≤ paid, invoice `sent`/`overdue`/`paid` (**draft invoices can't be refunded** — CHANGE); negative payment row + ledger `refund`; reopen flips `paid` → `sent`, job `paid` → `invoiced` |
 | `exportData` | `{}` | `{customersCsv, jobsCsv, moneyCsv}` | office |
@@ -227,7 +238,7 @@ from the ledger excluding `invoice_issued`.
 
 | Action | Input | Output | Gate |
 | --- | --- | --- | --- |
-| `draftClientUpdate` | `{jobId, kind: estimate\|en_route\|milestone\|payment\|custom, message ≤1000}` | `{updateId, message}` | —; templates from first name + business + job title; custom requires a message |
+| `draftClientUpdate` | `{jobId, kind: estimate\|en_route\|milestone\|payment\|custom, message ≤1000}` | `{updateId, message}` | **estimate/payment kinds office** (they quote dollars); other kinds any role; templates from first name + business + job title; custom requires a message |
 | `sendClientUpdate` | `{updateId}` | `{delivered, note}` | —; draft-only adapter: `delivered: false` today, never marks sent |
 | `markUpdateSent` | `{updateId}` | `{ok}` | —; manual "I sent it from my own phone" |
 | `deleteClientUpdate` | `{updateId}` | `{ok}` | **office** (CHANGE from v2) |
@@ -236,7 +247,7 @@ from the ledger excluding `invoice_issued`.
 
 | Action | Input | Output | Gate |
 | --- | --- | --- | --- |
-| `getPriceBook` | `{}` | `{versions[] desc, activeItems[]}` | — |
+| `getPriceBook` | `{}` | `{versions[] desc, activeItems[]}` | —; field accounts get `unitPriceCents: 0` |
 | `createPriceBookVersion` | `{name ≤120, items[] ≤500: {description 1–300, unit 1–30, unitPriceCents ≥0, kind}}` | `{version}` | office; new version = max + 1, old versions deactivated, never edited |
 
 ### Offline sync (2 + 2 new, v2 §4.9 + ARCHITECTURE.md §7)
@@ -271,9 +282,10 @@ Follow-ups merge (one feed): stale leads (>3 days in `lead`),
 drafts waiting (grouped per job), overdue invoices, open Advisor
 alerts (tagged `advisor: true`, at most one highlighted per job per
 day), and open sync conflicts. The Advisor master switch hides all
-Advisor items. `outstandingCents` counts `sent`/`overdue` balances
-only; `unpaid[]` lists every invoice with balance > 0 and status ≠
-`paid`.
+Advisor items. `outstandingCents` sums every unpaid balance and
+`unpaid[]` lists every invoice with balance > 0 and status ≠ `paid`,
+so the two always agree (invoices are born `sent`; legacy `draft`
+rows were already frozen/ledgered at creation and count as owed).
 
 ### Advisor (6 actions + model feedback)
 
@@ -293,8 +305,8 @@ or "Rules only — model not connected" when no key is configured. See
 | `saveAdvisorBusinessPreferences` | full business prefs object | `{ok}` | office (incl. master off switch) |
 | `saveAdvisorAccountPreferences` | `{surfacing: important_only\|important_and_savers\|everything}` | `{ok}` | own row only |
 | `saveAdvisorQuestionnaire` | `{checks{5 booleans}, surfacing, proactiveness, margin_floor_percent}` | `{ok}` | owner only; skippable with defaults |
-| `answerAdvisorAlert` | `{alertId, state: reviewed\|accounted_for\|dismissed}` | `{ok, suggestDisableCheck: checkType\|null}` | — (any member; the answer is recorded with who/how) |
-| `listAdvisorAlerts` | `{}` | `{alerts[≤50], advisorEnabled}` | — |
+| `answerAdvisorAlert` | `{alertId, state: reviewed\|accounted_for\|dismissed}` | `{ok, suggestDisableCheck: checkType\|null}` | **office** (alerts quote money); the answer is recorded with who/how |
+| `listAdvisorAlerts` | `{}` | `{alerts[≤50], advisorEnabled}` | —; field accounts get `alerts: []` |
 | `getAdvisorUsage` | `{}` | `{month, used, limit, blocked, inferenceCalls}` | — (read-only; Setup shows "x of 50 checks used") |
 
 **Monthly ceiling:** default 50 Advisor uses per business per month

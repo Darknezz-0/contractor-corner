@@ -11,9 +11,16 @@ import {
   newInviteCode,
   requireOffice,
   requireSess,
+  workspaceFeatures,
   workspaceFreeJobLimit,
   workspaceIsPaid,
 } from "@/lib/db/session";
+import {
+  isBusinessSize,
+  presetForSize,
+  sanitizeFeatures,
+  type BusinessSize,
+} from "@/lib/features";
 import { currentMonthPrefix, dbError } from "@/lib/db/helpers";
 import { monthPrefixChicago } from "@/lib/money";
 import {
@@ -109,6 +116,8 @@ export async function getState() {
       ai: advisorAdapter.name,
     },
     jobsThisMonth,
+    features: ws ? workspaceFeatures(ws, members.length) : presetForSize("solo"),
+    businessSize: (isBusinessSize(ws?.business_size) ? ws.business_size : null) as BusinessSize | null,
     freeJobLimit: ws ? workspaceFreeJobLimit(ws) : 5,
     subscriptionStatus: ws?.subscription_status ?? null,
     isPaid: ws ? workspaceIsPaid(ws) : false,
@@ -207,4 +216,46 @@ export async function removeMember(input: z.infer<typeof removeMemberRequest>) {
     .eq("workspace_id", sess.wsId);
   if (error) throw dbError("Removing the member", error);
   return { ok: true as const };
+}
+
+
+const updateFeaturesRequest = z.object({
+  features: z.object({
+    team: z.boolean(),
+    approvals: z.boolean(),
+    scheduling: z.boolean(),
+    priceBook: z.boolean(),
+    advisorAlerts: z.boolean(),
+    customerTexts: z.boolean(),
+    moneyView: z.boolean(),
+    offlineIndicator: z.boolean(),
+  }),
+  businessSize: z.enum(["solo", "small_team", "company"]).nullable().optional(),
+});
+
+/**
+ * Saves the business's feature toggles (Setup → Features). Office
+ * only. Disabled features are hidden, never deleted. Degrades with a
+ * plain error if migration 0007 has not run yet.
+ */
+export async function updateFeatures(input: z.infer<typeof updateFeaturesRequest>) {
+  const args = updateFeaturesRequest.parse(input);
+  const sess = await requireSess();
+  requireOffice(sess);
+  const admin = createServiceSupabaseClient();
+  const patch: Record<string, unknown> = {
+    features: sanitizeFeatures(args.features),
+    updated_at: new Date().toISOString(),
+  };
+  if (args.businessSize !== undefined) patch.business_size = args.businessSize;
+  const { error } = await admin.from("workspaces").update(patch).eq("id", sess.wsId);
+  if (error) {
+    if (/features|business_size|column/i.test(error.message)) {
+      throw new Error(
+        "Feature settings aren't available yet — the database update for them hasn't run. Nothing was changed.",
+      );
+    }
+    throw dbError("Saving feature settings", error);
+  }
+  return { ok: true as const, features: sanitizeFeatures(args.features) };
 }

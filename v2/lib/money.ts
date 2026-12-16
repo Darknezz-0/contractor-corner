@@ -34,6 +34,15 @@ export function monthPrefixOfDate(dateStr: string): string {
   return dateStr.slice(0, 7);
 }
 
+/**
+ * Strips dollar amounts out of free text (job-history details like
+ * "Payment of $250.00 on INV-1001") before it reaches a field-role
+ * client — field sees the work, never the money.
+ */
+export function redactMoneyText(text: string): string {
+  return text.replace(/\$[\d,]+(?:\.\d{1,2})?/g, "—");
+}
+
 export function statusLabel(s: string): string {
   return s.replace("_", " ");
 }

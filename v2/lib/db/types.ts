@@ -64,6 +64,9 @@ export interface WorkspaceRow {
   // OPTIONAL workspace settings (see header note).
   free_job_limit?: number | null;
   is_paid?: boolean | null;
+  // Feature toggles + size preset (migration 0007; lib/features.ts).
+  features?: Record<string, unknown> | null;
+  business_size?: string | null;
 }
 
 export interface AccountRow {

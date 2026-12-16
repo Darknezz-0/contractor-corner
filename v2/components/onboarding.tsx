@@ -1,11 +1,9 @@
-// First-run sign-in: account, then ONE question — "Creating a
-// business, or joining your crew?" (two-door onboarding, Dec 15 2026).
-// Creating makes you the owner with the office view (money included);
-// solo operators use the same door. Joining by invite code always
-// starts as Field (own jobs, no money); the office promotes later in
-// Setup. Roles are decided on the server (lib/actions/session.ts),
-// never picked here. After creating, the creator gets the one-screen
-// Advisor questionnaire.
+// First-run sign-in: account, then a business (claim / create /
+// join), then — for the creator only — the one-screen Advisor
+// questionnaire. Ported from the v2 client (App.tsx Onboarding),
+// wired to the standalone actions. Joiners always start as Field
+// (the role picker is gone at join time); the office promotes them
+// afterwards in Setup.
 "use client";
 
 import { useEffect, useState } from "react";
@@ -21,39 +19,28 @@ import { useLoad } from "@/components/outbox-context";
 import { AdvisorQuestionnaire } from "@/components/advisor";
 import { Card, ErrBox, GhostBtn, LogoFull, PrimaryBtn } from "@/components/ui";
 import { errText } from "@/lib/helpers";
+import type { Role } from "@/lib/types";
+import type { BusinessSize } from "@/lib/features";
 
-type Door = "create" | "join";
-
-function DoorButton({
-  title,
-  blurb,
-  onClick,
+function RoleSelect({
+  id,
+  value,
+  onChange,
 }: {
-  title: string;
-  blurb: string;
-  onClick: () => void;
+  id: string;
+  value: Role;
+  onChange: (r: Role) => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="card"
-      style={{
-        display: "block",
-        width: "100%",
-        textAlign: "left",
-        cursor: "pointer",
-        color: "var(--text)",
-        padding: "1.25rem",
-      }}
-    >
-      <span className="section-title" style={{ fontSize: "1.25rem", display: "block" }}>
-        {title}
-      </span>
-      <span className="mt-1 text-sm muted" style={{ display: "block" }}>
-        {blurb}
-      </span>
-    </button>
+    <div>
+      <label className="label" htmlFor={id}>
+        Your job in the business
+      </label>
+      <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value as Role)}>
+        <option value="office">Office — quotes, invoices, money</option>
+        <option value="field">Field — on site: status, photos, notes, costs</option>
+      </select>
+    </div>
   );
 }
 
@@ -62,9 +49,10 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const session = useLoad(() => getSession());
   const [name, setName] = useState("");
   const [nameInit, setNameInit] = useState(false);
-  const [door, setDoor] = useState<Door | null>(null);
+  const [role, setRole] = useState<Role>("office");
   const [bizName, setBizName] = useState("");
   const [trade, setTrade] = useState("");
+  const [businessSize, setBusinessSize] = useState<BusinessSize>("solo");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,11 +81,6 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
     } finally {
       setBusy(false);
     }
-  };
-
-  const pickDoor = (d: Door | null) => {
-    setDoor(d);
-    setError(null);
   };
 
   if (session.loading) {
@@ -175,9 +158,11 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
         <div className="mt-6" style={{ display: "grid", gap: "1rem" }}>
           <p className="text-sm muted" style={{ margin: 0 }}>
             Welcome, <strong style={{ color: "var(--text)" }}>{data.accountName}</strong>.
+            Now connect your account to a business. Everything you see from here on belongs
+            to that business only — other businesses can&apos;t see it, and you can&apos;t see theirs.
           </p>
 
-          {data.claimableBusinessName != null && door === null && (
+          {data.claimableBusinessName != null && (
             <Card>
               <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Your business is already here</h2>
               <p className="mt-1 text-sm muted">
@@ -186,11 +171,12 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 over — nothing is lost.
               </p>
               <div className="mt-3 form-stack">
+                <RoleSelect id="claim-role" value={role} onChange={setRole} />
                 <ErrBox error={error} />
                 <PrimaryBtn
                   ariaLabel="Claim this business as mine"
                   disabled={busy}
-                  onClick={() => void run(() => claimBusiness(), () => router.push("/jobs"))}
+                  onClick={() => void run(() => claimBusiness({ role }), () => router.push("/jobs"))}
                 >
                   {busy ? "Claiming…" : "Claim this business"}
                 </PrimaryBtn>
@@ -198,125 +184,116 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
             </Card>
           )}
 
-          {door === null && (
-            <>
-              <h2 className="section-title center" style={{ fontSize: "1.4rem", margin: 0 }}>
-                Creating a business, or joining your crew?
-              </h2>
-              <DoorButton
-                title="Creating a business"
-                blurb="It's your business — you run it, see everything, and invite your crew when you're ready. Working solo? This is your door too."
-                onClick={() => pickDoor("create")}
-              />
-              <DoorButton
-                title="Joining your crew"
-                blurb="Your business already uses Field-N-Desk. Enter the invite code they gave you and you'll see your jobs."
-                onClick={() => pickDoor("join")}
-              />
-            </>
-          )}
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Start a new business</h2>
+            <form
+              className="mt-3 form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!bizName.trim()) {
+                  setError("Give the business a name.");
+                  return;
+                }
+                void run(
+                  () => createBusiness({ businessName: bizName, trade, role, businessSize }),
+                  () => router.push("/onboarding?advisor=1"),
+                );
+              }}
+            >
+              <div>
+                <label className="label" htmlFor="onb-biz">Business name</label>
+                <input
+                  id="onb-biz"
+                  className="input"
+                  maxLength={120}
+                  value={bizName}
+                  onChange={(e) => setBizName(e.target.value)}
+                  placeholder="e.g. Smith Handyman Services LLC"
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="onb-trade">Trade</label>
+                <input
+                  id="onb-trade"
+                  className="input"
+                  maxLength={80}
+                  value={trade}
+                  onChange={(e) => setTrade(e.target.value)}
+                  placeholder="Handyman / home repair"
+                  list="onb-trades"
+                />
+                <datalist id="onb-trades">
+                  <option value="Handyman / home repair" />
+                  <option value="Lawn care / landscaping" />
+                  <option value="Cleaning" />
+                  <option value="Junk removal / hauling" />
+                  <option value="General contracting" />
+                </datalist>
+                <p className="mt-1 text-xs muted">
+                  We&apos;ll start your price book with example items for your trade — edit the
+                  prices anytime in Prices.
+                </p>
+              </div>
+              <div>
+                <label className="label" htmlFor="onb-size">Business size</label>
+                <select
+                  id="onb-size"
+                  className="input"
+                  value={businessSize}
+                  onChange={(e) => setBusinessSize(e.target.value as BusinessSize)}
+                >
+                  <option value="solo">Solo — just me</option>
+                  <option value="small_team">Small team — me plus helpers</option>
+                  <option value="company">Company — office + crews</option>
+                </select>
+                <p className="mt-1 text-xs muted">
+                  The app shapes itself to fit: solo hides team and approval screens. Change
+                  anything later in Setup → Features.
+                </p>
+              </div>
+              <RoleSelect id="new-role" value={role} onChange={setRole} />
+              <ErrBox error={error} />
+              <PrimaryBtn submit ariaLabel="Create my business" disabled={busy}>
+                {busy ? "Creating…" : "Create business"}
+              </PrimaryBtn>
+            </form>
+          </Card>
 
-          {door === "create" && (
-            <Card>
-              <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Creating a business</h2>
-              <p className="mt-1 text-sm muted">
-                You&apos;ll run this business here — quotes, invoices, money, the works — and
-                invite your crew from Setup whenever you&apos;re ready.
-              </p>
-              <form
-                className="mt-3 form-stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!bizName.trim()) {
-                    setError("Give the business a name.");
-                    return;
-                  }
-                  void run(
-                    () => createBusiness({ businessName: bizName, trade }),
-                    () => router.push("/onboarding?advisor=1"),
-                  );
-                }}
-              >
-                <div>
-                  <label className="label" htmlFor="onb-biz">Business name</label>
-                  <input
-                    id="onb-biz"
-                    className="input"
-                    maxLength={120}
-                    value={bizName}
-                    onChange={(e) => setBizName(e.target.value)}
-                    placeholder="e.g. Smith Handyman Services LLC"
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="onb-trade">Trade</label>
-                  <input
-                    id="onb-trade"
-                    className="input"
-                    maxLength={80}
-                    value={trade}
-                    onChange={(e) => setTrade(e.target.value)}
-                    placeholder="Handyman / home repair"
-                  />
-                </div>
-                <ErrBox error={error} />
-                <PrimaryBtn submit ariaLabel="Create my business" disabled={busy}>
-                  {busy ? "Creating…" : "Create business"}
-                </PrimaryBtn>
-              </form>
-              <p className="mt-3 text-sm muted center">
-                Joining a crew instead?{" "}
-                <button type="button" className="link-btn" style={{ fontSize: "inherit", fontFamily: "inherit", textTransform: "none", letterSpacing: "normal", color: "var(--accent-bright, var(--text))" }} onClick={() => pickDoor("join")}>
-                  Enter your invite code
-                </button>
-              </p>
-            </Card>
-          )}
-
-          {door === "join" && (
-            <Card>
-              <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Joining your crew</h2>
-              <p className="mt-1 text-sm muted">
-                The owner finds the invite code in Setup and reads it to you. You&apos;ll see
-                your own jobs — status, photos, notes — and the office handles the money side.
-              </p>
-              <form
-                className="mt-3 form-stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!code.trim()) {
-                    setError("Enter the invite code from the business owner.");
-                    return;
-                  }
-                  void run(() => joinBusiness({ inviteCode: code }), () => router.push("/jobs"));
-                }}
-              >
-                <div>
-                  <label className="label" htmlFor="onb-code">Invite code</label>
-                  <input
-                    id="onb-code"
-                    className="input"
-                    maxLength={20}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="ABC123"
-                    autoCapitalize="characters"
-                  />
-                </div>
-                <ErrBox error={error} />
-                <PrimaryBtn submit ariaLabel="Join this business" disabled={busy}>
-                  {busy ? "Joining…" : "Join business"}
-                </PrimaryBtn>
-              </form>
-              <p className="mt-3 text-sm muted center">
-                No code? If it&apos;s your business,{" "}
-                <button type="button" className="link-btn" style={{ fontSize: "inherit", fontFamily: "inherit", textTransform: "none", letterSpacing: "normal", color: "var(--accent-bright, var(--text))" }} onClick={() => pickDoor("create")}>
-                  create it instead
-                </button>
-                .
-              </p>
-            </Card>
-          )}
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>Join a business</h2>
+            <p className="mt-1 text-sm muted">
+              Joining a team? The owner finds the invite code in Setup and reads it to you.
+              You&apos;ll join as Field — the office can promote you after.
+            </p>
+            <form
+              className="mt-3 form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!code.trim()) {
+                  setError("Enter the invite code from the business owner.");
+                  return;
+                }
+                void run(() => joinBusiness({ inviteCode: code }), () => router.push("/jobs"));
+              }}
+            >
+              <div>
+                <label className="label" htmlFor="onb-code">Invite code</label>
+                <input
+                  id="onb-code"
+                  className="input"
+                  maxLength={20}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="ABC123"
+                  autoCapitalize="characters"
+                />
+              </div>
+              <ErrBox error={error} />
+              <PrimaryBtn submit ariaLabel="Join this business" disabled={busy}>
+                {busy ? "Joining…" : "Join business"}
+              </PrimaryBtn>
+            </form>
+          </Card>
         </div>
       )}
     </div>

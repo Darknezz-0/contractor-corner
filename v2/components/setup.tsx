@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
 import { getBillingStatus, openBillingPortal, startSubscriptionCheckout } from "@/lib/actions/billing";
 import { exportData } from "@/lib/actions/money";
-import { regenerateInviteCode, removeMember, setMemberRole, updateWorkspace } from "@/lib/actions/state";
+import { regenerateInviteCode, removeMember, setMemberRole, updateFeatures, updateWorkspace } from "@/lib/actions/state";
 import { getState } from "@/lib/actions/state";
 import { getSyncStatus, listSyncConflicts, resolveSyncConflict } from "@/lib/actions/sync";
 import { useLoad, useOutbox } from "@/components/outbox-context";
@@ -18,6 +18,12 @@ import { AdvisorAlertsSection, AdvisorPreferencesSection } from "@/components/ad
 import { Card, CCMark, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
 import { downloadTextFile, errText, STATUS_LABEL, todayStr } from "@/lib/helpers";
 import type { Role, SyncConflict } from "@/lib/types";
+import {
+  FEATURE_DEFS,
+  presetForSize,
+  type BusinessSize,
+  type WorkspaceFeatures,
+} from "@/lib/features";
 
 export function SetupView() {
   const router = useRouter();
@@ -218,6 +224,17 @@ export function SetupView() {
         </Card>
       </Section>
 
+      <Section title="Features">
+        <FeaturesSection
+          features={state.features}
+          businessSize={state.businessSize}
+          isOffice={isOffice}
+          onSaved={() => void stateLoad.reload()}
+          onError={setError}
+        />
+      </Section>
+
+      {state.features.team && (
       <Section title="Team — who can get in">
         <p className="mb-2 text-sm muted">
           Only people with an account in this business can see its jobs. A teammate opens the
@@ -292,6 +309,8 @@ export function SetupView() {
         </ul>
       </Section>
 
+      )}
+
       {isOffice && (
         <Section title="Your data — take it with you">
           <Card>
@@ -350,13 +369,17 @@ export function SetupView() {
         <SyncConflictsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
       </Section>
 
-      <Section title="Advisor settings">
-        <AdvisorPreferencesSection isOffice={isOffice} />
-      </Section>
+      {state.features.advisorAlerts && (
+        <>
+          <Section title="Advisor settings">
+            <AdvisorPreferencesSection isOffice={isOffice} />
+          </Section>
 
-      <Section title="Advisor alerts">
-        <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
-      </Section>
+          <Section title="Advisor alerts">
+            <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
+          </Section>
+        </>
+      )}
 
       {isOffice && (
         <Section title="Billing">
@@ -384,6 +407,111 @@ export function SetupView() {
         </p>
       </Section>
     </div>
+  );
+}
+
+// --- Features: business-size preset + individual toggles. Disabled
+// features are hidden, never deleted. Office edits; field sees the
+// current setup read-only. ---
+
+function FeaturesSection({
+  features,
+  businessSize,
+  isOffice,
+  onSaved,
+  onError,
+}: {
+  features: WorkspaceFeatures;
+  businessSize: BusinessSize | null;
+  isOffice: boolean;
+  onSaved: () => void;
+  onError: (e: string | null) => void;
+}) {
+  const [local, setLocal] = useState<WorkspaceFeatures>(features);
+  const [size, setSize] = useState<BusinessSize | null>(businessSize);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocal(features);
+    setSize(businessSize);
+  }, [features, businessSize]);
+
+  const save = async (next: WorkspaceFeatures, nextSize: BusinessSize | null) => {
+    setLocal(next);
+    setSize(nextSize);
+    setBusy(true);
+    setNote(null);
+    onError(null);
+    try {
+      await updateFeatures({ features: next, businessSize: nextSize });
+      setNote("Saved — screens update right away. Turning a feature off hides it; nothing is deleted.");
+      onSaved();
+    } catch (e) {
+      onError(errText(e));
+      setLocal(features);
+      setSize(businessSize);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <p className="text-sm" style={{ margin: 0 }}>
+        Shape the app to your business. Pick a size to reset to that setup, or flip
+        individual features — whatever the default missed.
+      </p>
+      <div className="mt-3">
+        <label className="label" htmlFor="feat-size">Business size</label>
+        <select
+          id="feat-size"
+          className="input"
+          disabled={!isOffice || busy}
+          value={size ?? ""}
+          onChange={(e) => {
+            const next = e.target.value as BusinessSize;
+            void save(presetForSize(next), next);
+          }}
+        >
+          <option value="" disabled>Choose a size…</option>
+          <option value="solo">Solo — just me</option>
+          <option value="small_team">Small team — me plus helpers</option>
+          <option value="company">Company — office + crews</option>
+        </select>
+        <p className="mt-1 text-xs muted">
+          Solo hides team invites and office approvals. Small team and Company show
+          everything. Picking a size resets the switches below.
+        </p>
+      </div>
+      <div className="mt-2">
+        {FEATURE_DEFS.map((def) => (
+          <label
+            key={def.key}
+            className="toggle-row"
+            style={{ cursor: isOffice ? "pointer" : "default" }}
+          >
+            <input
+              type="checkbox"
+              checked={local[def.key]}
+              disabled={!isOffice || busy}
+              onChange={(e) =>
+                void save({ ...local, [def.key]: e.target.checked } as WorkspaceFeatures, size)
+              }
+              aria-label={def.label}
+            />
+            <span>
+              <strong className="text-sm">{def.label}</strong>
+              <span className="text-xs muted" style={{ display: "block" }}>{def.description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {!isOffice && (
+        <p className="mt-2 text-xs muted">The office controls these settings.</p>
+      )}
+      {note && <p className="notice">{note}</p>}
+    </Card>
   );
 }
 

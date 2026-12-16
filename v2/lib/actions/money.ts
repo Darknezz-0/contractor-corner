@@ -97,6 +97,16 @@ const createInvoiceRequest = z.object({
  * Creates an invoice from a job's approved line items, freezes a
  * verbatim copy of its lines, appends it to the ledger, and moves a
  * finished job to invoiced. Office only.
+ *
+ * Invoice rule: creating an invoice IS issuing it. It is born
+ * "sent" with issued_date = today, so status, issued date, the
+ * frozen copy, the ledger `invoice_issued` entry, and the Money
+ * totals (unpaid list + still-owed) all agree from the first moment.
+ * There is no draft stage and no way back to one; "draft" rows can
+ * only be legacy data from before this rule, and they were already
+ * frozen/ledgered at creation, so they count as owed until sent/paid.
+ * `paid` is derived from payments (recordPayment/recordRefund), never
+ * set by hand.
  */
 export async function createInvoice(input: z.infer<typeof createInvoiceRequest>) {
   const args = createInvoiceRequest.parse(input);
@@ -116,7 +126,7 @@ export async function createInvoice(input: z.infer<typeof createInvoiceRequest>)
       job_id: args.jobId,
       number,
       total_cents: totals.quoteCents,
-      status: "draft",
+      status: "sent",
       issued_date: todayStr(),
       due_date: args.dueDate,
     })
@@ -151,18 +161,26 @@ export async function createInvoice(input: z.infer<typeof createInvoiceRequest>)
 
 const updateInvoiceStatusRequest = z.object({
   invoiceId: z.number().int(),
-  status: z.enum(["draft", "sent", "overdue"]),
+  status: z.enum(["sent", "overdue"]),
 });
 
 /**
- * Marks an invoice sent, overdue, or back to draft. `paid` is NOT an
- * allowed input — paid is derived by recording payments. Office only.
+ * Marks an invoice sent or overdue (sent also clears a legacy draft
+ * or an overdue flag). `paid` is NOT an allowed input — paid is
+ * derived by recording payments, and a paid invoice can't be moved
+ * by hand either (a refund reopens it). There is no move back to
+ * draft: an issued invoice stays issued. Office only.
  */
 export async function updateInvoiceStatus(input: z.infer<typeof updateInvoiceStatusRequest>) {
   const args = updateInvoiceStatusRequest.parse(input);
   const sess = await requireSess();
   requireOffice(sess);
   const inv = await getInvoiceRow(sess, args.invoiceId);
+  if (inv.status === "paid") {
+    throw new Error(
+      `Invoice ${inv.number} is paid — record a refund if money went back, and it will reopen on its own.`,
+    );
+  }
   const client = await db();
   const { error } = await client
     .from("invoices")
@@ -267,6 +285,8 @@ const recordRefundRequest = z.object({
  * — and the job — reopen if a balance comes back. Office only.
  * Requires something paid, amount ≤ paid, and the invoice to be sent,
  * overdue, or paid (CHANGE from v2, which allowed draft invoices).
+ * New invoices are born sent, so the draft rejection only guards
+ * legacy draft rows — marking one sent clears it.
  */
 export async function recordRefund(input: z.infer<typeof recordRefundRequest>) {
   const args = recordRefundRequest.parse(input);

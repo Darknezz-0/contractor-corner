@@ -2,8 +2,11 @@
 // with the Advisor feed (ARCHITECTURE.md §10).
 //
 // Money board: collected this month (payment rows incl. negative
-// refunds, by paid_date month), still owed (sent/overdue balances
-// only), profit this month (ledger payment_received + cost_recorded +
+// refunds, by paid_date month), still owed (every unpaid invoice
+// balance — invoices are born "sent", and legacy "draft" rows were
+// already frozen/ledgered at creation, so they count too; the unpaid
+// list and the still-owed total always agree), profit this month
+// (ledger payment_received + cost_recorded +
 // refund + adjustment in the month — invoice_issued excluded, so
 // issuing an invoice never counts as profit).
 //
@@ -23,7 +26,7 @@ import {
   dbError,
   invoicePaidCents,
 } from "@/lib/db/helpers";
-import { requireSess } from "@/lib/db/session";
+import { requireSess, workspaceFeatures } from "@/lib/db/session";
 import { dollars, monthPrefixChicago, monthPrefixOfDate } from "@/lib/money";
 import {
   advisorEnabled,
@@ -109,9 +112,7 @@ export async function getDashboard() {
         balanceCents: balance,
         status: inv.status,
       });
-      if (inv.status === "sent" || inv.status === "overdue") {
-        outstandingCents += balance;
-      }
+      outstandingCents += balance;
     }
   }
 
@@ -161,7 +162,7 @@ export async function getDashboard() {
   }
 
   // ---- Advisor feed (master switch respected) ----
-  const advisorOn = await advisorEnabled(sess);
+  const advisorOn = workspaceFeatures(sess.workspace).advisorAlerts && (await advisorEnabled(sess));
   if (advisorOn) {
     const prefs = await loadBusinessPrefs(sess);
     // Overdue invoices are also an Advisor check (on/off switch for the
@@ -237,6 +238,33 @@ export async function getDashboard() {
       text: `${openConflicts} sync conflict${openConflicts === 1 ? "" : "s"} need${openConflicts === 1 ? "s" : ""} a look — a field change clashed with the office version.`,
       jobId: null,
     });
+  }
+
+  // Field accounts see the work, never the money: zero the board,
+  // drop unpaid invoices and the ledger, and keep only the follow-ups
+  // that carry no figures (overdue-invoice and Advisor alerts quote
+  // balances/margins, so they stay office-only).
+  if (sess.role !== "office" || !workspaceFeatures(sess.workspace).moneyView) {
+    return {
+      collectedMonthCents: 0,
+      outstandingCents: 0,
+      profitMonthCents: 0,
+      statusCounts,
+      unpaid: [] as typeof unpaid,
+      followUps: followUps.filter(
+        (f) =>
+          f.kind === "stale_lead" ||
+          f.kind === "drafts_waiting" ||
+          f.kind === "sync_conflict",
+      ),
+      ledger: [] as {
+        id: number;
+        type: string;
+        amountCents: number;
+        note: string;
+        createdAt: string;
+      }[],
+    };
   }
 
   return {

@@ -17,6 +17,7 @@ import {
   createServiceSupabaseClient,
 } from "@/lib/supabase/server";
 import type { AccountRow, MembershipRow, Role, WorkspaceRow } from "./types";
+import { resolveFeatures, type WorkspaceFeatures } from "@/lib/features";
 
 export interface Sess {
   wsId: number;
@@ -176,4 +177,16 @@ export function workspaceIsPaid(ws: WorkspaceRow): boolean {
   if (ws.is_paid === true) return true;
   const s = (ws.subscription_status ?? "").toLowerCase();
   return s === "active" || s === "trialing";
+}
+
+
+/** Resolved feature toggles for a workspace (defaults when unset). */
+export function workspaceFeatures(
+  ws: WorkspaceRow,
+  memberCount?: number,
+): WorkspaceFeatures {
+  return resolveFeatures(ws.features ?? null, {
+    businessSize: ws.business_size ?? null,
+    memberCount,
+  });
 }

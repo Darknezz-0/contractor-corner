@@ -16,7 +16,7 @@ import {
   jobTotals,
   logEvent,
 } from "@/lib/db/helpers";
-import { requireOffice, requireSess, type Sess } from "@/lib/db/session";
+import { requireOffice, requireSess, workspaceFeatures, type Sess } from "@/lib/db/session";
 import { dollars } from "@/lib/money";
 import { smsAdapter } from "@/lib/adapters/sms";
 import type { ClientUpdateRow } from "@/lib/db/types";
@@ -37,6 +37,14 @@ const draftClientUpdateRequest = z.object({
 export async function draftClientUpdate(input: z.infer<typeof draftClientUpdateRequest>) {
   const args = draftClientUpdateRequest.parse(input);
   const sess = await requireSess();
+  if (!workspaceFeatures(sess.workspace).customerTexts) {
+    throw new Error("Customer texts are turned off for this business — turn them on in Setup → Features.");
+  }
+  // Estimate/payment templates quote dollar figures — office only.
+  // Field can still draft on-our-way / progress / custom texts.
+  if (args.kind === "estimate" || args.kind === "payment") {
+    requireOffice(sess);
+  }
   const job = await getJobRow(sess, args.jobId);
   const client = await db();
   const biz = sess.workspace.business_name?.trim() || "us";
@@ -110,6 +118,9 @@ export async function sendClientUpdate(input: z.infer<typeof updateIdRequest>) {
   const args = updateIdRequest.parse(input);
   const sess = await requireSess();
   const upd = await loadUpdate(sess, args.updateId);
+  if (upd.kind === "estimate" || upd.kind === "payment") {
+    requireOffice(sess);
+  }
   const job = await getJobRow(sess, upd.job_id);
   const cust = await getCustomerRow(sess, job.customer_id);
   const result = await smsAdapter.send({
@@ -134,6 +145,9 @@ export async function markUpdateSent(input: z.infer<typeof updateIdRequest>) {
   const args = updateIdRequest.parse(input);
   const sess = await requireSess();
   const upd = await loadUpdate(sess, args.updateId);
+  if (upd.kind === "estimate" || upd.kind === "payment") {
+    requireOffice(sess);
+  }
   const client = await db();
   const { error } = await client
     .from("client_updates")

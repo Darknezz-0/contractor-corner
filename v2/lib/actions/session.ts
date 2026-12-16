@@ -6,11 +6,6 @@
 //   Auth UUID; `identity_key` is gone; the `local:primary` fallback is gone.
 // - `claimBusiness` no longer means "workspace 1": it claims the oldest
 //   unowned workspace holding real setup/records (see session.ts).
-// - Two-door onboarding (Dec 15, 2026): creating a business makes the
-//   creator owner + OFFICE automatically (solo operators included, no
-//   role picker); joining by invite code grants FIELD only. Roles are
-//   decided here on the server, never taken from the client — a stray
-//   `role` field in a request is ignored.
 // - `joinBusiness` grants FIELD only. The role picker at join time is
 //   removed: in v2 anyone with the code could grant themselves office
 //   and approve their own drafts. An office member promotes the joiner
@@ -36,6 +31,13 @@ import {
   newInviteCode,
 } from "@/lib/db/session";
 import { dbError } from "@/lib/db/helpers";
+import {
+  presetForSize,
+  STARTER_BOOK_NAME,
+  STARTER_PRICE_BOOKS,
+  tradeTemplateFor,
+  type BusinessSize,
+} from "@/lib/features";
 
 const sessionResponse = z.object({
   stage: z.enum(["no_account", "no_business", "ready"]),
@@ -128,12 +130,14 @@ export async function createAccount(input: z.infer<typeof createAccountRequest>)
 const createBusinessRequest = z.object({
   businessName: z.string().min(1).max(120),
   trade: z.string().max(80),
+  role: z.enum(["field", "office"]),
+  // Business size shapes the app at creation (feature preset).
+  businessSize: z.enum(["solo", "small_team", "company"]).optional(),
 });
 
 /**
  * Creates a new business for the authed account and makes them its owner
- * with the OFFICE role — always, whatever the client sends. Rejects
- * accounts that already belong to a business.
+ * with the chosen role. Rejects accounts that already belong to a business.
  */
 export async function createBusiness(input: z.infer<typeof createBusinessRequest>) {
   const args = createBusinessRequest.parse(input);
@@ -142,22 +146,37 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
   const existing = await getMembership(account.id);
   if (existing) throw new Error("Your account already belongs to a business.");
   const admin = createServiceSupabaseClient();
-  const { data: inserted, error } = await admin
-    .from("workspaces")
-    .insert({
-      business_name: args.businessName.trim(),
-      trade: args.trade.trim(),
-      owner_account_id: account.id,
-      invite_code: newInviteCode(),
-    })
-    .select("id")
-    .single();
+  const size: BusinessSize = args.businessSize ?? "solo";
+  const baseRow = {
+    business_name: args.businessName.trim(),
+    trade: args.trade.trim(),
+    owner_account_id: account.id,
+    invite_code: newInviteCode(),
+  };
+  // Feature preset from business size; retry without the optional
+  // columns if migration 0007 has not run yet.
+  let inserted: unknown = null;
+  let error: { message: string } | null = null;
+  {
+    const r = await admin
+      .from("workspaces")
+      .insert({ ...baseRow, business_size: size, features: presetForSize(size) })
+      .select("id")
+      .single();
+    inserted = r.data;
+    error = r.error;
+    if (error && /features|business_size|column/i.test(error.message)) {
+      const retry = await admin.from("workspaces").insert(baseRow).select("id").single();
+      inserted = retry.data;
+      error = retry.error;
+    }
+  }
   if (error) throw dbError("Creating the business", error);
   const wsId = (inserted as { id: number }).id;
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: wsId,
-    role: "office",
+    role: args.role,
   });
   if (memErr) throw dbError("Joining the business", memErr);
   // Seed the per-workspace document counters (EST-1001 / INV-1001 first).
@@ -165,6 +184,37 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
     .from("workspace_counters")
     .insert({ workspace_id: wsId, estimate_seq: 1000, invoice_seq: 1000 })
     .then(() => undefined);
+  // Seed a starter price book for the trade (example prices, editable
+  // in Prices) — only when the new business has no price book yet.
+  try {
+    const { data: existingBooks } = await admin
+      .from("price_books")
+      .select("id")
+      .eq("workspace_id", wsId)
+      .limit(1);
+    if (!existingBooks || existingBooks.length === 0) {
+      const { data: book } = await admin
+        .from("price_books")
+        .insert({ workspace_id: wsId, version: 1, name: STARTER_BOOK_NAME, is_active: true })
+        .select("id")
+        .single();
+      const bookId = (book as { id: number } | null)?.id;
+      if (bookId) {
+        for (const item of STARTER_PRICE_BOOKS[tradeTemplateFor(args.trade)]) {
+          await admin.from("price_book_items").insert({
+            workspace_id: wsId,
+            price_book_id: bookId,
+            description: item.description,
+            unit: item.unit,
+            unit_price_cents: item.unitPriceCents,
+            kind: item.kind,
+          });
+        }
+      }
+    }
+  } catch {
+    // Starter book is a convenience; never block business creation.
+  }
   // Seed default Advisor business preferences (all checks on, balanced).
   await admin
     .from("advisor_business_preferences")
@@ -212,7 +262,7 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
   return { ok: true as const, businessName: (ws as { business_name: string }).business_name };
 }
 
-const claimBusinessRequest = z.object({});
+const claimBusinessRequest = z.object({ role: z.enum(["field", "office"]) });
 
 /**
  * Claims an unowned business holding real setup/records for the authed
@@ -220,8 +270,8 @@ const claimBusinessRequest = z.object({});
  * and the case where nothing is claimable. (Standalone form of v2's
  * workspace-1 claim bridge — no hard-coded id, no pre-sign-in data.)
  */
-export async function claimBusiness(input: z.infer<typeof claimBusinessRequest> = {}) {
-  claimBusinessRequest.parse(input);
+export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>) {
+  const args = claimBusinessRequest.parse(input);
   const { account } = await getAuthAccount();
   if (!account) throw new Error("Create your account first.");
   const existing = await getMembership(account.id);
@@ -241,7 +291,7 @@ export async function claimBusiness(input: z.infer<typeof claimBusinessRequest> 
   const { error: memErr } = await admin.from("memberships").insert({
     account_id: account.id,
     workspace_id: ws.id,
-    role: "office",
+    role: args.role,
   });
   if (memErr) throw dbError("Joining the business", memErr);
   return { ok: true as const };

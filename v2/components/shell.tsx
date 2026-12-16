@@ -1,6 +1,8 @@
 // App shell (client): sticky header with the logo mark, business
 // name, member · role · trade, and the "N to sync" badge; fixed bottom
-// nav with the 5 tabs (no Research tab — dropped in the standalone).
+// nav with the tabs (no Research tab — dropped in the standalone).
+// Field accounts get Jobs / Customers / Setup only: Money and Prices
+// are office-only, and their pages redirect field logins to Jobs.
 // Every navigation starts the new page at the top.
 "use client";
 
@@ -11,12 +13,19 @@ import { OutboxProvider, useOutbox } from "@/components/outbox-context";
 import { CCMark } from "@/components/ui";
 import { scrollPageToTop } from "@/lib/helpers";
 import type { Role } from "@/lib/types";
+import type { WorkspaceFeatures } from "@/lib/features";
 
-const TABS: { href: string; label: string; match: (path: string) => boolean }[] = [
+const TABS: {
+  href: string;
+  label: string;
+  officeOnly?: boolean;
+  feature?: "moneyView" | "priceBook";
+  match: (path: string) => boolean;
+}[] = [
   { href: "/jobs", label: "Jobs", match: (p) => p === "/jobs" || p.startsWith("/jobs/") },
   { href: "/customers", label: "Customers", match: (p) => p === "/customers" },
-  { href: "/money", label: "Money", match: (p) => p === "/money" },
-  { href: "/prices", label: "Prices", match: (p) => p === "/prices" },
+  { href: "/money", label: "Money", officeOnly: true, feature: "moneyView", match: (p) => p === "/money" },
+  { href: "/prices", label: "Prices", officeOnly: true, feature: "priceBook", match: (p) => p === "/prices" },
   { href: "/setup", label: "Setup", match: (p) => p === "/setup" },
 ];
 
@@ -25,12 +34,14 @@ function ShellInner({
   trade,
   accountName,
   role,
+  features,
   children,
 }: {
   businessName: string;
   trade: string;
   accountName: string;
   role: Role;
+  features?: WorkspaceFeatures;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -70,7 +81,7 @@ function ShellInner({
               {trade?.trim() ? ` · ${trade}` : ""}
             </p>
           </div>
-          {pendingCount > 0 && (
+          {pendingCount > 0 && features?.offlineIndicator !== false && (
             <button
               type="button"
               onClick={() => {
@@ -90,7 +101,7 @@ function ShellInner({
 
       <nav aria-label="Main" className="cc-nav">
         <div className="cc-nav-inner">
-          {TABS.map((t) => (
+          {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
             <Link
               key={t.href}
               href={t.href}
@@ -112,6 +123,7 @@ export function AppShell(props: {
   trade: string;
   accountName: string;
   role: Role;
+  features?: WorkspaceFeatures;
   children: ReactNode;
 }) {
   return (
