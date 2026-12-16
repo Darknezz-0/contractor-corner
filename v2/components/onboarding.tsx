@@ -164,7 +164,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 {typeof navigator !== "undefined" && "share" in navigator && (
                   <GhostBtn
                     ariaLabel="Share invite code"
-                    onClick={() => void navigator.share({ text: `Join our crew on Field-N-Desk — invite code ${createdCode}` }).catch(() => undefined)}
+                    onClick={() => void navigator.share({ text: `Join our crew on FieldNDesk — invite code ${createdCode}` }).catch(() => undefined)}
                   >
                     Share code
                   </GhostBtn>

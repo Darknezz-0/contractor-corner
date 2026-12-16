@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Field-N-Desk",
+  title: "FieldNDesk",
   description: "Quote-to-cash for solo contractors — estimates, invoices, payments, profit per job.",
 };
 

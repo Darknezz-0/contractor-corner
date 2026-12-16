@@ -14,7 +14,7 @@ export default async function SignInPage({
     <main className="auth-page">
       <div className="auth-card">
         <LogoFull className="auth-logo" />
-        <h1 className="sr-only">Field-N-Desk</h1>
+        <h1 className="sr-only">FieldNDesk</h1>
         <p className="auth-subtitle">Sign in to your business.</p>
         {params.notice ? (
           <p className="ok-box auth-error" role="status">

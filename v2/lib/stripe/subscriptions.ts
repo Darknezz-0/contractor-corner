@@ -1,6 +1,6 @@
 // Subscription bookkeeping for the contractor's own plan.
 //
-// The plan: "Field-N-Desk", one recurring test price of $100/mo
+// The plan: "FieldNDesk", one recurring test price of $100/mo
 // (the BTYH plan figure — Rob's plan, NOT a price Cherylene agreed to;
 // HandOff benchmark $200/mo). The test product/price is created once
 // via the connected Stripe connector in TEST mode; its price id lives

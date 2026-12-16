@@ -1,4 +1,4 @@
--- Field-N-Desk — Supabase migration 0005: Advisor monthly check-run counter
+-- FieldNDesk — Supabase migration 0005: Advisor monthly check-run counter
 -- Follows 0004 on branch standalone-v2 (Darknezz-0/contractor-corner).
 -- NOT yet applied: ships with the 2026-11-27 free-tier loophole fixes in
 -- the standalone draft; run it when that code merges. Do NOT run before

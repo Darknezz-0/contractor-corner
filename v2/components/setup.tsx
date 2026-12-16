@@ -109,9 +109,9 @@ export function SetupView() {
     try {
       const r = await exportData();
       const stamp = todayStr();
-      downloadTextFile(`field-n-desk-customers-${stamp}.csv`, r.customersCsv);
-      downloadTextFile(`field-n-desk-jobs-${stamp}.csv`, r.jobsCsv);
-      downloadTextFile(`field-n-desk-money-${stamp}.csv`, r.moneyCsv);
+      downloadTextFile(`fieldndesk-customers-${stamp}.csv`, r.customersCsv);
+      downloadTextFile(`fieldndesk-jobs-${stamp}.csv`, r.jobsCsv);
+      downloadTextFile(`fieldndesk-money-${stamp}.csv`, r.moneyCsv);
       setExportNote("Three spreadsheets downloaded: customers, jobs, and the money ledger.");
     } catch (e) {
       setError(errText(e));
@@ -347,7 +347,7 @@ export function SetupView() {
       )}
 
       {isOffice && (
-      <SetupGroup id="billing" title="Billing" desc="Your Field-N-Desk subscription and plan." open={!!open.billing} onToggle={() => toggle("billing")}>
+      <SetupGroup id="billing" title="Billing" desc="Your FieldNDesk subscription and plan." open={!!open.billing} onToggle={() => toggle("billing")}>
           <BillingSection />
 
       </SetupGroup>
@@ -414,7 +414,7 @@ export function SetupView() {
         </p>
       </SetupGroup>
 
-      <SetupGroup id="help" title="Help" desc="How Field-N-Desk works, in plain words." open={!!open.help} onToggle={() => toggle("help")}>
+      <SetupGroup id="help" title="Help" desc="How FieldNDesk works, in plain words." open={!!open.help} onToggle={() => toggle("help")}>
         <HelpSection isOffice={isOffice} />
       </SetupGroup>
 

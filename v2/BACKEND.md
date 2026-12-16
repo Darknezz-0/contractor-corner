@@ -1,4 +1,4 @@
-# Field-N-Desk v2 — Backend
+# FieldNDesk v2 — Backend
 
 Formerly Contractor Corner (renamed Dec 15, 2026; fieldndesk.com not yet bought).
 
@@ -45,7 +45,7 @@ same day: `/sign-in` 200, `/` 307 to sign-in, unauthenticated
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Yes (billing) | Test mode only (`pk_test_…`) |
 | `STRIPE_WEBHOOK_SECRET` | Yes (billing) | Test webhook secret (`whsec_…`) |
 | `STRIPE_PRICE_ID` | Yes (billing) | Test price id for the $100/mo plan — **not created yet** (see Stripe) |
-| `NEXT_PUBLIC_APP_URL` | Yes | `https://field-n-desk.vercel.app` |
+| `NEXT_PUBLIC_APP_URL` | Yes | `https://fieldndesk.vercel.app` (primary; `field-n-desk.vercel.app` and `contractor-corner.vercel.app` aliases still work) |
 | `OPENAI_API_KEY` | No | Server only; fresh separate Advisor key/billing. Blank = rules-only. Never `NEXT_PUBLIC_`, never in chat |
 | `ADVISOR_MODEL` | No | Default `gpt-4o-mini` (currently listed for Rob's key). Change only when the deployed key lists the replacement, e.g. `gpt-6-luna` |
 | `ADVISOR_MONTHLY_CEILING` | No | Default 50. Every model call counts; at the ceiling rules still run and no model call is made |
@@ -372,7 +372,7 @@ issues.
 | `/api/sync/push` | POST | `{captures[] ≤100}` (same shape as `pushCaptures`) | `{results[]}` | session (401 otherwise) |
 | `/api/photos/upload` | POST | multipart: `jobId`, `kind`, `caption?`, `file` (resized image) | `{photoId, url, key}` | session; 10 MB cap, MIME allowlist, storage cap (413 when full) |
 | `/api/storage/sign` | POST | `{key}` | `{url, expiresInSeconds: 3600}` | session; key must start with `<workspace_id>/` (403 otherwise) |
-| `/api/export` | GET | `?kind=customers\|jobs\|money` | CSV download `field-n-desk-<kind>-<date>.csv` | session; office only (403 otherwise) |
+| `/api/export` | GET | `?kind=customers\|jobs\|money` | CSV download `fieldndesk-<kind>-<date>.csv` | session; office only (403 otherwise) |
 | `/api/stripe/checkout` | POST | — | `{url, sessionId}` | office + owner |
 | `/api/stripe/portal` | POST | — | `{url}` | office + owner |
 | `/api/stripe/webhook` | POST | raw Stripe event (signature-verified) | `{received: true}` | Stripe signature |
@@ -398,7 +398,7 @@ never be displayed.
 ## Stripe test mode
 
 - Scope: **the contractor's own subscription only** — product
-  "Field-N-Desk", one recurring test price of **$100/mo** (the
+  "FieldNDesk", one recurring test price of **$100/mo** (the
   BTYH plan figure — Rob's plan, not a price Cherylene agreed to).
   Customer card payments are Stage 4.
 - `lib/stripe/client.ts` **refuses `sk_live_` / `pk_live_` at first
@@ -480,7 +480,7 @@ it is **not live yet**. Remaining blockers, in order:
    `estimate_feedback` alert type); create the private `job-photos`
    bucket and storage policies.
 3. **Vercel deployment:** re-authorize the Precision Web Concepts team
-   scope, deploy the Field-N-Desk Vercel project from branch
+   scope, deploy the FieldNDesk Vercel project from branch
    `standalone-v2` with root directory `v2`, and set all server env vars.
 4. **Stripe re-auth** → create the test product/price → `STRIPE_PRICE_ID`;
    verify Checkout + webhook in test mode only.

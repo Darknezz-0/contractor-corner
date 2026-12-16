@@ -74,7 +74,7 @@ function ShellInner({
           <CCMark size={38} />
           <div className="cc-header-spacer">
             <p className="cc-header-title text-metal-silver">
-              {businessName?.trim() || "Field-N-Desk"}
+              {businessName?.trim() || "FieldNDesk"}
             </p>
             <p className="cc-header-sub">
               {accountName} · {role === "field" ? "Field" : "Office"}

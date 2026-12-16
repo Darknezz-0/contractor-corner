@@ -16,7 +16,7 @@ export function CCMark({ size = 40 }: { size?: number }) {
   return (
     <img
       src="/logo-mark.svg"
-      alt="Field-N-Desk FND logo mark"
+      alt="FieldNDesk FND logo mark"
       className="logo-mark"
       style={{ height: size }}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
@@ -28,7 +28,7 @@ export function LogoFull({ className = "" }: { className?: string }) {
   return (
     <img
       src="/logo-full.svg"
-      alt="Field-N-Desk — Plan, Estimate, Invoice, Grow"
+      alt="FieldNDesk — Plan, Estimate, Invoice, Grow"
       className={`logo-full ${className}`}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
     />
