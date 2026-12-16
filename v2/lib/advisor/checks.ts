@@ -60,6 +60,7 @@ export type AdvisorCheckType =
   | "missing_material_labour"
   | "low_margin"
   | "drafts_waiting"
+  | "underpriced"
   | "estimate_feedback";
 
 export type AdvisorSeverity = "high" | "medium" | "low";
@@ -255,6 +256,78 @@ export async function isSuppressed(
   );
 }
 
+
+// --- Underpricing vs the business's own price book ---
+// A line priced below the active price book's price for the same item
+// (matched by normalized description) is flagged with the shortfall —
+// figures come only from the estimate and the price book, never from
+// outside "typical" ranges. Office-only surface (alerts quote money).
+
+export interface PriceBookEntry {
+  description: string;
+  unitPriceCents: number;
+  kind: string;
+}
+
+export interface UnderpricedLine {
+  description: string;
+  qty: number;
+  estimateUnitCents: number;
+  bookUnitCents: number;
+  shortfallCents: number;
+}
+
+function normalizeDesc(d: string): string {
+  return d.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function findUnderpricedLines(
+  lines: SnapshotLine[],
+  book: PriceBookEntry[],
+): UnderpricedLine[] {
+  const byDesc = new Map<string, PriceBookEntry>();
+  for (const entry of book) {
+    if (entry.unitPriceCents > 0) byDesc.set(normalizeDesc(entry.description), entry);
+  }
+  const out: UnderpricedLine[] = [];
+  for (const line of lines) {
+    const entry = byDesc.get(normalizeDesc(line.description));
+    if (!entry) continue;
+    if (line.unit_price_cents >= entry.unitPriceCents) continue;
+    out.push({
+      description: line.description,
+      qty: line.qty,
+      estimateUnitCents: line.unit_price_cents,
+      bookUnitCents: entry.unitPriceCents,
+      shortfallCents: Math.round((entry.unitPriceCents - line.unit_price_cents) * line.qty),
+    });
+  }
+  return out;
+}
+
+async function loadActivePriceBook(sess: Sess): Promise<PriceBookEntry[]> {
+  try {
+    const { data: books } = await adminDb()
+      .from("price_books")
+      .select("id")
+      .eq("workspace_id", sess.wsId)
+      .eq("is_active", true)
+      .limit(1);
+    const bookId = (books?.[0] as { id: number } | undefined)?.id;
+    if (!bookId) return [];
+    const { data: items } = await adminDb()
+      .from("price_book_items")
+      .select("description, unit_price_cents, kind")
+      .eq("price_book_id", bookId)
+      .eq("workspace_id", sess.wsId);
+    return ((items ?? []) as { description: string; unit_price_cents: number; kind: string }[]).map(
+      (i) => ({ description: i.description, unitPriceCents: i.unit_price_cents, kind: i.kind }),
+    );
+  } catch {
+    return [];
+  }
+}
+
 const EXPENSE_WORDS = /disposal|dump|travel|deliver|haul|trip|mileage/i;
 
 /**
@@ -425,6 +498,34 @@ export async function runEstimateChecks(
         });
         if (alert) raised.push(alert);
       }
+    }
+  }
+
+  if (prefs.check_low_margin) {
+    // Priced below your own price book? Compare each line to the
+    // active book; flag the total shortfall with the lines named.
+    const book = await loadActivePriceBook(sess);
+    const under = findUnderpricedLines(lines, book);
+    if (under.length > 0) {
+      const shortfall = under.reduce((sum, u) => sum + u.shortfallCents, 0);
+      const named = under
+        .slice(0, 3)
+        .map((u) => `"${u.description}" at ${dollars(u.estimateUnitCents)} vs your price book's ${dollars(u.bookUnitCents)}`)
+        .join("; ");
+      const alert = await raiseAlert(sess, {
+        jobId,
+        checkType: "underpriced",
+        documentId,
+        severity: "medium",
+        message:
+          `This estimate looks priced below your level: ${named}` +
+          `${under.length > 3 ? ` and ${under.length - 3} more line(s)` : ""} — ` +
+          `about ${dollars(shortfall)} under your own price book in total. ` +
+          `Deliberate discount, or worth fixing before it goes out? ` +
+          `Checked: estimate lines against your active price book.`,
+        figures: { totalCents, shortfallCents: shortfall, underpricedLines: under },
+      });
+      if (alert) raised.push(alert);
     }
   }
 

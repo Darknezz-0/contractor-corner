@@ -27,7 +27,7 @@
     "lint": "next lint",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-test-module-mocks --import tsx --test tests/limits.test.ts tests/advisor-model.test.ts tests/role-money.test.ts tests/features.test.ts tests/errors.test.ts"
+    "test": "node --experimental-test-module-mocks --import tsx --test tests/limits.test.ts tests/advisor-model.test.ts tests/role-money.test.ts tests/features.test.ts tests/errors.test.ts tests/underpriced.test.ts"
   },
   "version": "0.1.0"
 }

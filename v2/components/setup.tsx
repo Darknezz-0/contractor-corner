@@ -182,11 +182,6 @@ export function SetupView() {
               office phone see the same jobs.
             </p>
           )}
-          <div className="mt-2">
-            <GhostBtn ariaLabel="Sign out" onClick={() => void signOut()}>
-              Sign out
-            </GhostBtn>
-          </div>
         </Card>
       </Section>
 
@@ -208,6 +203,7 @@ export function SetupView() {
               <div>
                 <label className="label" htmlFor="ws-trade">Trade</label>
                 <input id="ws-trade" className="input" maxLength={80} value={trade} onChange={(e) => setTrade(e.target.value)} placeholder="Handyman / home repair" />
+                <p className="text-xs muted">What kind of work you do — handyman, lawn care, cleaning. The Advisor uses it to know what materials a job like yours usually needs.</p>
               </div>
               <div className="row-wrap">
                 <PrimaryBtn submit ariaLabel="Save business details">Save</PrimaryBtn>
@@ -406,6 +402,20 @@ export function SetupView() {
           texting) without rebuilding the app or moving your data.
         </p>
       </Section>
+
+      <Section title="Sign out">
+        <Card>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Signed in as <strong>{state?.accountName}</strong>. Signing out only affects
+            this phone — your business and jobs stay saved.
+          </p>
+          <div className="mt-2">
+            <GhostBtn ariaLabel="Sign out" onClick={() => void signOut()}>
+              Sign out
+            </GhostBtn>
+          </div>
+        </Card>
+      </Section>
     </div>
   );
 }
@@ -427,40 +437,54 @@ function FeaturesSection({
   onSaved: () => void;
   onError: (e: string | null) => void;
 }) {
+  // Local edits only — flipping switches never refreshes the screen.
+  // Save applies everything at once (one reload after saving).
   const [local, setLocal] = useState<WorkspaceFeatures>(features);
   const [size, setSize] = useState<BusinessSize | null>(businessSize);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
+  const dirty =
+    size !== businessSize ||
+    FEATURE_DEFS.some((def) => local[def.key] !== features[def.key]);
+
+  // Follow server state only when there are no unsaved edits, so a
+  // background reload never wipes changes in progress.
   useEffect(() => {
-    setLocal(features);
-    setSize(businessSize);
+    if (!dirty) {
+      setLocal(features);
+      setSize(businessSize);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [features, businessSize]);
 
-  const save = async (next: WorkspaceFeatures, nextSize: BusinessSize | null) => {
-    setLocal(next);
-    setSize(nextSize);
+  const save = async () => {
     setBusy(true);
     setNote(null);
     onError(null);
     try {
-      await updateFeatures({ features: next, businessSize: nextSize });
+      await updateFeatures({ features: local, businessSize: size });
       setNote("Saved — screens update right away. Turning a feature off hides it; nothing is deleted.");
       onSaved();
     } catch (e) {
       onError(errText(e));
-      setLocal(features);
-      setSize(businessSize);
     } finally {
       setBusy(false);
     }
+  };
+
+  const discard = () => {
+    setLocal(features);
+    setSize(businessSize);
+    setNote(null);
   };
 
   return (
     <Card>
       <p className="text-sm" style={{ margin: 0 }}>
         Shape the app to your business. Pick a size to reset to that setup, or flip
-        individual features — whatever the default missed.
+        individual features — whatever the default missed. Nothing changes until you
+        tap Save.
       </p>
       <div className="mt-3">
         <label className="label" htmlFor="feat-size">Business size</label>
@@ -471,7 +495,9 @@ function FeaturesSection({
           value={size ?? ""}
           onChange={(e) => {
             const next = e.target.value as BusinessSize;
-            void save(presetForSize(next), next);
+            setSize(next);
+            setLocal(presetForSize(next));
+            setNote(null);
           }}
         >
           <option value="" disabled>Choose a size…</option>
@@ -495,9 +521,10 @@ function FeaturesSection({
               type="checkbox"
               checked={local[def.key]}
               disabled={!isOffice || busy}
-              onChange={(e) =>
-                void save({ ...local, [def.key]: e.target.checked } as WorkspaceFeatures, size)
-              }
+              onChange={(e) => {
+                setLocal({ ...local, [def.key]: e.target.checked } as WorkspaceFeatures);
+                setNote(null);
+              }}
               aria-label={def.label}
             />
             <span>
@@ -510,7 +537,28 @@ function FeaturesSection({
       {!isOffice && (
         <p className="mt-2 text-xs muted">The office controls these settings.</p>
       )}
-      {note && <p className="notice">{note}</p>}
+      {isOffice && (
+        <div className="mt-3 row-wrap" style={{ alignItems: "center" }}>
+          <PrimaryBtn
+            ariaLabel="Save feature settings"
+            disabled={busy || !dirty}
+            onClick={() => void save()}
+          >
+            {busy ? "Saving…" : "Save features"}
+          </PrimaryBtn>
+          {dirty && !busy && (
+            <>
+              <span className="text-sm" style={{ color: "var(--accent)" }}>
+                Unsaved changes
+              </span>
+              <GhostBtn ariaLabel="Discard feature changes" onClick={discard}>
+                Discard
+              </GhostBtn>
+            </>
+          )}
+        </div>
+      )}
+      {note && !dirty && <p className="notice">{note}</p>}
     </Card>
   );
 }

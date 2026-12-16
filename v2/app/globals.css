@@ -182,6 +182,14 @@ img { max-width: 100%; }
   padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
 }
+.ok-box {
+  margin-top: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface2);
+  color: var(--green, #2e9e5b);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
 .notice { margin-top: 0.5rem; font-size: 0.875rem; color: var(--accent); }
 .input {
   width: 100%;

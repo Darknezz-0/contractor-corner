@@ -17,15 +17,13 @@ export default async function SignInPage({
         <h1 className="sr-only">Field-N-Desk</h1>
         <p className="auth-subtitle">Sign in to your business.</p>
         {params.notice ? (
-          <p className="err-box auth-error" role="status">
+          <p className="ok-box auth-error" role="status">
             {params.notice}
           </p>
         ) : null}
         {params.error ? (
           <p className="err-box auth-error" role="alert">
-            {params.error === "callback"
-              ? "That confirmation link didn't work — it may have expired. Sign in, or create the account again to get a fresh link."
-              : params.error}
+{params.error}
           </p>
         ) : null}
         <form

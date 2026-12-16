@@ -70,6 +70,7 @@ const ALERT_LABELS: Record<string, string> = {
   low_margin: "Estimates priced below your level",
   drafts_waiting: "Drafts waiting",
   estimate_feedback: "Estimate feedback",
+  underpriced: "Priced below your price book",
 };
 
 // --- One-screen questionnaire (after business creation, creator only) ---
@@ -131,17 +132,19 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
             <option value="important_and_savers">Important things + money-savers</option>
             <option value="everything">Everything it notices</option>
           </select>
+          <p className="text-xs muted">Controls what shows in your alerts list. &quot;Important only&quot; hides small stuff; &quot;money-savers&quot; adds flags that could save or make you money.</p>
         </div>
         <div>
-          <label className="label" htmlFor="adv-proactiveness">How often should it speak up?</label>
+          <label className="label" htmlFor="adv-proactiveness">Advisor warnings</label>
           <select id="adv-proactiveness" className="input" value={proactiveness} onChange={(e) => setProactiveness(e.target.value as typeof proactiveness)}>
-            <option value="conservative">Only when it matters most</option>
-            <option value="balanced">A balanced amount</option>
-            <option value="detailed">Often, with more detail</option>
+            <option value="conservative">Only the important stuff</option>
+            <option value="balanced">Balanced</option>
+            <option value="detailed">Tell me everything</option>
           </select>
+          <p className="text-xs muted">How much the Advisor warns you. &quot;Only the important stuff&quot; = rare, serious warnings. &quot;Tell me everything&quot; = it also mentions smaller things it notices.</p>
         </div>
         <div>
-          <label className="label" htmlFor="adv-margin">Low-margin floor (%)</label>
+          <label className="label" htmlFor="adv-margin">Warn me if profit drops below (%)</label>
           <input
             id="adv-margin"
             className="input"
@@ -150,7 +153,7 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
             onChange={(e) => setMarginFloor(e.target.value)}
             placeholder="20"
           />
-          <p className="text-xs muted">An estimate whose margin falls below this gets flagged — only once costs are logged.</p>
+          <p className="text-xs muted">Margin means what&apos;s left after costs. Example: a $1,000 estimate with $850 in costs leaves 15%. Set this to 20 and the Advisor flags any estimate leaving less than 20% — so you catch thin jobs before they go out. Only checked once costs are logged.</p>
         </div>
       </div>
       <ErrBox error={error} />
@@ -269,7 +272,7 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
         ))}
         <div className="mt-3 grid-2">
           <div>
-            <label className="label" htmlFor="adv-margin-floor">Low-margin floor (%)</label>
+            <label className="label" htmlFor="adv-margin-floor">Warn me if profit drops below (%)</label>
             <input
               id="adv-margin-floor"
               className="input"
@@ -278,9 +281,10 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
               value={String(business.margin_floor_percent)}
               onChange={(e) => patchBusiness({ margin_floor_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
             />
+            <p className="text-xs muted">Margin = what&apos;s left after costs. Example: $1,000 estimate, $850 costs = 15% margin. At 20, anything under 20% gets flagged as priced too thin.</p>
           </div>
           <div>
-            <label className="label" htmlFor="adv-overrun">Cost overrun threshold (%)</label>
+            <label className="label" htmlFor="adv-overrun">Warn me when costs reach this % of the quote</label>
             <input
               id="adv-overrun"
               className="input"
@@ -289,11 +293,11 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
               value={String(business.overrun_threshold_percent)}
               onChange={(e) => patchBusiness({ overrun_threshold_percent: Math.max(1, Math.min(1000, Number(e.target.value) || 100)) })}
             />
-            <p className="text-xs muted">Flag a job when its costs reach this % of the approved quote.</p>
+            <p className="text-xs muted">Example: quote is $1,000 and this is set to 100 — you get flagged when logged costs hit $1,000, meaning the job is eating the whole quote. Set it to 80 to get warned earlier, at $800.</p>
           </div>
         </div>
         <div className="mt-3">
-          <label className="label" htmlFor="adv-proactiveness-setup">How often it speaks up</label>
+          <label className="label" htmlFor="adv-proactiveness-setup">Advisor warnings</label>
           <select
             id="adv-proactiveness-setup"
             className="input"
@@ -301,10 +305,11 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
             value={business.proactiveness}
             onChange={(e) => patchBusiness({ proactiveness: e.target.value as AdvisorPrefs["business"]["proactiveness"] })}
           >
-            <option value="conservative">Only when it matters most</option>
-            <option value="balanced">A balanced amount</option>
-            <option value="detailed">Often, with more detail</option>
+            <option value="conservative">Only the important stuff</option>
+            <option value="balanced">Balanced</option>
+            <option value="detailed">Tell me everything</option>
           </select>
+          <p className="text-xs muted">How much the Advisor warns you. &quot;Only the important stuff&quot; = rare, serious warnings only. &quot;Tell me everything&quot; = it also mentions smaller things it notices.</p>
         </div>
         {isOffice && (
           <div className="mt-3">
@@ -331,6 +336,7 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
           <option value="important_and_savers">Important things + money-savers</option>
           <option value="everything">Everything it notices</option>
         </select>
+        <p className="text-xs muted">What lands in your alerts list. &quot;Important only&quot; hides the small stuff. &quot;Money-savers&quot; adds flags that could save or make you money, like an estimate priced under your price book.</p>
         <div className="mt-3">
           <PrimaryBtn ariaLabel="Save my Advisor view" disabled={busy || surfacing == null} onClick={() => void saveAccount()}>
             {busy ? "Saving…" : "Save my view"}
@@ -340,6 +346,47 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
 
       <ErrBox error={error} />
       {saved && <p className="notice">{saved}</p>}
+    </div>
+  );
+}
+
+
+const SUGGESTION_SECTIONS: { key: string; heading: string; categories: string[] }[] = [
+  { key: "missing", heading: "Might be missing", categories: ["missing_materials", "missing_labour", "overlooked_work", "forgotten_expenses"] },
+  { key: "efficiency", heading: "Better way to do it", categories: ["efficiency", "practical_assistance"] },
+  { key: "pricing", heading: "Pricing check", categories: ["underpriced"] },
+];
+
+type AlertSuggestion = { category?: string; suggestion?: string; reason?: string };
+
+function AdvisorSuggestionSections({ figures }: { figures: Record<string, unknown> }) {
+  const raw = figures?.suggestions;
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const suggestions = raw as AlertSuggestion[];
+  return (
+    <div className="mt-2">
+      {typeof figures.summary === "string" && figures.summary && (
+        <p className="text-sm" style={{ margin: "0 0 0.5rem" }}>{figures.summary}</p>
+      )}
+      {SUGGESTION_SECTIONS.map((section) => {
+        const items = suggestions.filter((x) => section.categories.includes(x.category ?? ""));
+        if (items.length === 0) return null;
+        return (
+          <div key={section.key} className="mt-2">
+            <p className="text-xs" style={{ margin: 0, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--accent)" }}>
+              {section.heading}
+            </p>
+            <ul className="list" style={{ marginTop: "0.25rem" }}>
+              {items.map((item, i) => (
+                <li key={i} className="text-sm">
+                  {item.suggestion}
+                  {item.reason ? <span className="muted"> — {item.reason}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -389,10 +436,19 @@ export function AdvisorAlertsSection({ onOpenJob }: { onOpenJob: (jobId: number)
           {list.map((a) => (
             <li key={a.id}>
               <Card className={`alert-card ${a.severity === "high" ? "high" : "medium"}`}>
-                <p className="text-sm" style={{ margin: 0 }}>
-                  <strong className="accent-text">Advisor: </strong>
-                  {a.message}
-                </p>
+                {a.checkType === "estimate_feedback" && Array.isArray((a.figures as Record<string, unknown>)?.suggestions) ? (
+                  <>
+                    <p className="text-sm" style={{ margin: 0 }}>
+                      <strong className="accent-text">Advisor estimate review</strong>
+                    </p>
+                    <AdvisorSuggestionSections figures={a.figures as Record<string, unknown>} />
+                  </>
+                ) : (
+                  <p className="text-sm" style={{ margin: 0 }}>
+                    <strong className="accent-text">Advisor: </strong>
+                    {a.message}
+                  </p>
+                )}
                 <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
                   {ALERT_LABELS[a.checkType] ?? "Advisor check"} ·{" "}
                   {a.severity} · {new Date(a.createdAt).toLocaleString()} · {a.state}
