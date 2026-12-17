@@ -1,12 +1,12 @@
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 // App icon generated from the brand mark so no binary assets need to
 // live in the repo. Dark background matches the app theme.
 export async function appIcon(size: number, padRatio: number) {
-  const mark = await readFile(path.join(process.cwd(), "public", "logo-mark.jpg"));
-  const src = `data:image/jpeg;base64,${mark.toString("base64")}`;
+  // public/ files aren't in the serverless bundle; fetch the mark
+  // from our own origin instead.
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "https://fieldndesk.com";
+  const src = `${origin}/logo-mark.jpg`;
   const w = Math.round(size * (1 - 2 * padRatio));
   const h = Math.round((w * 413) / 800);
   return new ImageResponse(
