@@ -311,6 +311,20 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
           </select>
           <p className="text-xs muted">How much the Advisor warns you. &quot;Only the important stuff&quot; = rare, serious warnings only. &quot;Tell me everything&quot; = it also mentions smaller things it notices.</p>
         </div>
+        <div className="mt-3">
+          <label className="label" htmlFor="adv-pricing-source">Where draft prices come from</label>
+          <select
+            id="adv-pricing-source"
+            className="input"
+            disabled={!isOffice}
+            value={business.pricing_source ?? "book"}
+            onChange={(e) => patchBusiness({ pricing_source: e.target.value as AdvisorPrefs["business"]["pricing_source"] })}
+          >
+            <option value="book">My price book</option>
+            <option value="none">No automatic pricing — office prices everything</option>
+          </select>
+          <p className="text-xs muted">When a field note doesn&apos;t state a price, the Advisor can fill it from your price book and mark the line as price-book priced for office approval. A price stated in the note always wins. Lines with no book match stay at $0 for the office to price — the Advisor never invents a price.</p>
+        </div>
         {isOffice && (
           <div className="mt-3">
             <PrimaryBtn ariaLabel="Save Advisor business settings" disabled={busy || !draft} onClick={() => void saveBusiness()}>
@@ -345,7 +359,7 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
       </Card>
 
       <ErrBox error={error} />
-      {saved && <p className="notice">{saved}</p>}
+      {saved && <p className="notice" role="status">{saved}</p>}
     </div>
   );
 }

@@ -66,6 +66,8 @@ export type AdvisorCheckType =
 export type AdvisorSeverity = "high" | "medium" | "low";
 export type AlertState = "open" | "reviewed" | "accounted_for" | "dismissed";
 export type Proactiveness = "conservative" | "balanced" | "detailed";
+/** Where Advisor-drafted lines get prices: the company's book, or none. */
+export type PricingSource = "book" | "none";
 export type Surfacing = "important_only" | "important_and_savers" | "everything";
 
 export interface BusinessPrefs {
@@ -78,6 +80,7 @@ export interface BusinessPrefs {
   overrun_threshold_percent: number;
   proactiveness: Proactiveness;
   advisor_enabled: boolean;
+  pricing_source: PricingSource;
 }
 
 export interface AccountPrefs {
@@ -94,6 +97,7 @@ export const DEFAULT_BUSINESS_PREFS: BusinessPrefs = {
   overrun_threshold_percent: 100,
   proactiveness: "balanced",
   advisor_enabled: true,
+  pricing_source: "book",
 };
 
 export const DEFAULT_ACCOUNT_PREFS: AccountPrefs = {

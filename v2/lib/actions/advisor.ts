@@ -60,6 +60,7 @@ const businessPrefsRequest = z.object({
   overrun_threshold_percent: z.number().int().min(1).max(1000),
   proactiveness: z.enum(["conservative", "balanced", "detailed"]),
   advisor_enabled: z.boolean(),
+  pricing_source: z.enum(["book", "none"]).default("book"),
 });
 
 /** Saves the business-wide Advisor settings. Office only. */
@@ -137,6 +138,7 @@ export async function saveAdvisorQuestionnaire(
     overrun_threshold_percent: 100,
     proactiveness: args.proactiveness as Proactiveness,
     advisor_enabled: true,
+    pricing_source: "book",
   };
   const admin = adminDb();
   const { error: bizErr } = await admin

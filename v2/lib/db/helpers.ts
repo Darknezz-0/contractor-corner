@@ -17,6 +17,7 @@ import {
 import { monthPrefixChicago, statusLabel, todayStrChicago } from "@/lib/money";
 import { advisorAdapter } from "@/lib/adapters/advisor";
 import { takeAdvisorUse } from "@/lib/advisor/usage";
+import { matchPriceBook, type PriceBookEntry } from "@/lib/advisor/price-match";
 import { storageAdapter } from "@/lib/adapters/storage";
 import type { Sess } from "./session";
 import { workspaceFreeJobLimit, workspaceIsPaid } from "./session";
@@ -342,33 +343,84 @@ export async function applyVoiceNote(
   let draftsCreated = 0;
   let aiNote: string | null = null;
   try {
+    // Pricing source (Setup → Advisor): "book" prices drafted lines
+    // from the company's active price book when the note stated no
+    // price; "none" leaves every draft at $0 for the office. A price
+    // stated in the note always wins either way.
+    let pricingSource: "book" | "none" = "book";
+    let advisorOff = false;
+    try {
+      const { data: prefs } = await adminDb()
+        .from("advisor_business_preferences")
+        .select("advisor_enabled, pricing_source")
+        .eq("workspace_id", sess.wsId)
+        .maybeSingle();
+      const row = prefs as {
+        advisor_enabled?: boolean;
+        pricing_source?: string;
+      } | null;
+      if (row?.pricing_source === "none") pricingSource = "none";
+      advisorOff = row?.advisor_enabled === false;
+    } catch {
+      // Defaults stand: book pricing, Advisor on.
+    }
     const extracted = await advisorAdapter.extractLineItems(transcript, {
       beforeModelCall: async () => {
-        const { data: prefs, error: prefsError } = await adminDb()
-          .from("advisor_business_preferences")
-          .select("advisor_enabled")
-          .eq("workspace_id", sess.wsId)
-          .maybeSingle();
-        if (prefsError) return false;
-        if (
-          prefs &&
-          (prefs as { advisor_enabled?: boolean }).advisor_enabled === false
-        ) {
-          return false;
-        }
+        if (advisorOff) return false;
         await takeAdvisorUse(adminDb(), sess, { inference: true });
         return true;
       },
     });
+    // Load the active price book once (server-side; field never sees
+    // these prices — drafts show money only to office).
+    let bookEntries: PriceBookEntry[] = [];
+    let bookVersion: number | null = null;
+    if (pricingSource === "book") {
+      try {
+        const { data: books } = await adminDb()
+          .from("price_books")
+          .select("id, version")
+          .eq("workspace_id", sess.wsId)
+          .eq("is_active", true)
+          .limit(1);
+        const active = (books ?? [])[0] as { id: number; version: number } | undefined;
+        if (active) {
+          bookVersion = active.version;
+          const { data: items } = await adminDb()
+            .from("price_book_items")
+            .select("description, unit, unit_price_cents, kind")
+            .eq("price_book_id", active.id)
+            .eq("workspace_id", sess.wsId);
+          bookEntries = ((items ?? []) as {
+            description: string;
+            unit: string;
+            unit_price_cents: number;
+            kind: "labor" | "material" | "other";
+          }[]).map((i) => ({
+            description: i.description,
+            unit: i.unit,
+            unitPriceCents: i.unit_price_cents,
+            kind: i.kind,
+          }));
+        }
+      } catch {
+        bookEntries = []; // matching is best-effort; drafts still save at $0
+      }
+    }
     for (const item of extracted.items) {
+      const matched =
+        item.unitPriceCents == null && bookEntries.length > 0
+          ? matchPriceBook(item, bookEntries)
+          : null;
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,
         job_id: jobId,
         description: item.description,
         qty: item.qty,
-        unit_price_cents: item.unitPriceCents ?? 0,
+        unit_price_cents: item.unitPriceCents ?? matched?.unitPriceCents ?? 0,
         kind: item.kind,
-        source: "voice_draft",
+        source: matched ? "price_book" : "voice_draft",
+        price_book_version: matched ? bookVersion : null,
         status: "draft",
       });
       if (itemErr) throw itemErr;
