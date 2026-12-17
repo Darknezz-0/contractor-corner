@@ -13,18 +13,27 @@ import {
   getWorkspaceSubscription,
 } from "@/lib/stripe/subscriptions";
 import { stripePlansConfigured } from "@/lib/stripe/client";
-import { getAuthAccount } from "@/lib/db/session";
+import { getAuthAccount, workspaceInTrial, workspaceTrialEndsAt } from "@/lib/db/session";
+import { adminDb, dbError } from "@/lib/db/helpers";
 
 /** The workspace's cached subscription state, for Setup → Billing. */
 export async function getBillingStatus() {
   const sess = await requireSess();
   requireOffice(sess);
   const sub = await getWorkspaceSubscription(sess.wsId);
+  const trialEnds = workspaceTrialEndsAt(sess.workspace);
   return {
     status: sub.status,
     currentPeriodEnd: sub.currentPeriodEnd,
     hasSubscription: sub.stripeSubscriptionId != null,
     plans: stripePlansConfigured(),
+    inTrial: workspaceInTrial(sess.workspace),
+    trialStartedAt: sess.workspace.trial_started_at ?? null,
+    trialEndsAt: trialEnds?.toISOString() ?? null,
+    trialDaysLeft: trialEnds
+      ? Math.max(0, Math.ceil((trialEnds.getTime() - Date.now()) / 86_400_000))
+      : null,
+    businessCreatedAt: sess.workspace.created_at ?? null,
   };
 }
 
@@ -63,4 +72,34 @@ export async function openBillingPortal() {
     throw new Error("Only the business owner can open billing.");
   }
   return createPortalSession({ workspaceId: sess.wsId });
+}
+
+/**
+ * Starts the free two-month trial (opt-in, no card asked). Logs the
+ * start and end on the workspace; during the trial the business has
+ * full paid-plan access, and when it ends unpaid it drops back to
+ * the free tier automatically. One trial per business. Owner only.
+ */
+export async function startFreeTrial() {
+  const sess = await requireSess();
+  requireOffice(sess);
+  if (!sess.isOwner) {
+    throw new Error("Only the business owner can start the free trial.");
+  }
+  if (sess.workspace.trial_started_at) {
+    throw new Error("The free trial was already started for this business.");
+  }
+  const started = new Date();
+  const ends = new Date(started);
+  ends.setMonth(ends.getMonth() + 2);
+  const { error } = await adminDb()
+    .from("workspaces")
+    .update({
+      trial_started_at: started.toISOString(),
+      trial_ends_at: ends.toISOString(),
+      updated_at: started.toISOString(),
+    })
+    .eq("id", sess.wsId);
+  if (error) throw dbError("Starting the free trial", error);
+  return { trialStartedAt: started.toISOString(), trialEndsAt: ends.toISOString() };
 }

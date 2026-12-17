@@ -623,7 +623,9 @@ export async function assertFreeJobLimit(
   const used = await countJobsThisMonth(client, sess.wsId);
   if (used >= limit) {
     throw new Error(
-      `You've used ${used} of ${limit} free jobs this month. Start the subscription in Setup → Billing to add more.`,
+      sess.workspace.trial_started_at
+        ? `You've used ${used} of ${limit} free jobs this month. Start the subscription in Setup → Billing to add more.`
+        : `You've used ${used} of ${limit} free jobs this month. In Setup → Billing you can start two months free — no card required — or subscribe to add more.`,
     );
   }
 }

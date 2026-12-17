@@ -64,6 +64,10 @@ export interface WorkspaceRow {
   // OPTIONAL workspace settings (see header note).
   free_job_limit?: number | null;
   is_paid?: boolean | null;
+  // First-two-months-free trial (migration 0010; opt-in, no card).
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
+  created_at?: string | null;
   // Feature toggles + size preset (migration 0007; lib/features.ts).
   features?: Record<string, unknown> | null;
   business_size?: string | null;

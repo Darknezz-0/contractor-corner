@@ -23,6 +23,7 @@ export interface Sess {
   wsId: number;
   accountId: string; // Supabase Auth UUID
   actorName: string;
+  userEmail?: string | null;
   role: Role;
   isOwner: boolean;
   workspace: WorkspaceRow;
@@ -84,7 +85,7 @@ export async function getWorkspace(wsId: number): Promise<WorkspaceRow | null> {
  * can show. Every data action starts here.
  */
 export async function requireSess(): Promise<Sess> {
-  const { userId, account } = await getAuthAccount();
+  const { userEmail, account } = await getAuthAccount();
   if (!account) {
     throw new Error("Create your account first — tap through the sign-in steps.");
   }
@@ -98,6 +99,7 @@ export async function requireSess(): Promise<Sess> {
     wsId: membership.workspace_id,
     accountId: account.id,
     actorName: account.display_name || "A teammate",
+    userEmail,
     role: membership.role,
     isOwner: workspace.owner_account_id === account.id,
     workspace,
@@ -172,11 +174,29 @@ export function workspaceFreeJobLimit(ws: WorkspaceRow): number {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 4;
 }
 
-/** True when the workspace has an active (or trialing) subscription. */
+/** Trial end as a Date, or null when no trial was started. */
+export function workspaceTrialEndsAt(ws: WorkspaceRow): Date | null {
+  if (!ws.trial_ends_at) return null;
+  const d = new Date(ws.trial_ends_at);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+
+/** True while the free two-month trial is running. */
+export function workspaceInTrial(ws: WorkspaceRow, now = new Date()): boolean {
+  const ends = workspaceTrialEndsAt(ws);
+  return ends != null && ends.getTime() > now.getTime();
+}
+
+/**
+ * True with full paid-plan access: an active subscription, or the
+ * free two-month trial still running. When the trial ends unpaid the
+ * workspace drops back to the free tier automatically.
+ */
 export function workspaceIsPaid(ws: WorkspaceRow): boolean {
   if (ws.is_paid === true) return true;
   const s = (ws.subscription_status ?? "").toLowerCase();
-  return s === "active" || s === "trialing";
+  if (s === "active" || s === "trialing") return true;
+  return workspaceInTrial(ws);
 }
 
 

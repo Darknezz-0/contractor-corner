@@ -15,6 +15,26 @@
 
 export type BusinessSize = "solo" | "small_team" | "company";
 
+/** Plain-English size choices shown on the picker (Rob, Dec 16, 2026). */
+export const SIZE_OPTIONS: { value: BusinessSize; label: string; description: string }[] = [
+  {
+    value: "solo",
+    label: "Solo",
+    description: "Just you. Simple app, no team invites or approvals.",
+  },
+  {
+    value: "small_team",
+    label: "Small team",
+    description:
+      "You run the office, your crew works the field. They join with an invite code and see only their jobs, no money; you see everything.",
+  },
+  {
+    value: "company",
+    label: "Company",
+    description: "Bigger operation — same office and field setup, with approvals and scheduling turned on too.",
+  },
+];
+
 export interface WorkspaceFeatures {
   /** Team list + invite code in Setup. */
   team: boolean;

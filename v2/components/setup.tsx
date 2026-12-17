@@ -6,9 +6,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SupportChat } from "@/components/support-chat";
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
-import { getBillingStatus, openBillingPortal, startSubscriptionCheckout } from "@/lib/actions/billing";
+import { getBillingStatus, openBillingPortal, startFreeTrial, startSubscriptionCheckout } from "@/lib/actions/billing";
 import { exportData } from "@/lib/actions/money";
 import { regenerateInviteCode, removeMember, setMemberRole, updateFeatures, updateWorkspace } from "@/lib/actions/state";
 import { getState } from "@/lib/actions/state";
@@ -23,6 +24,7 @@ import {
   presetForSize,
   type BusinessSize,
   type WorkspaceFeatures,
+  SIZE_OPTIONS,
 } from "@/lib/features";
 
 export function SetupView() {
@@ -415,7 +417,7 @@ export function SetupView() {
       </SetupGroup>
 
       <SetupGroup id="help" title="Help" desc="How FieldNDesk works, in plain words." open={!!open.help} onToggle={() => toggle("help")}>
-        <HelpSection isOffice={isOffice} />
+        <HelpSection isOffice={isOffice} businessName={state?.businessName ?? ""} accountEmail={state?.accountEmail ?? ""} />
       </SetupGroup>
 
       {isOffice && (
@@ -456,7 +458,7 @@ export function SetupView() {
 // --- Help: plain short sections. Getting Started / Feature overviews
 // / Using the Advisor / Support. Teaching text lives here, not on
 // the Account card. ---
-function HelpSection({ isOffice }: { isOffice: boolean }) {
+function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boolean; businessName: string; accountEmail: string }) {
   const blocks: { title: string; lines: string[] }[] = [
     {
       title: "Getting started",
@@ -491,7 +493,7 @@ function HelpSection({ isOffice }: { isOffice: boolean }) {
         isOffice
           ? "Your data is yours: Setup \u2192 Download my data exports customers, jobs and the money ledger as spreadsheets any time."
           : "Questions about pay, prices or a job's money go to your office — field accounts don't show money on purpose.",
-        "Still stuck? Note what screen you were on and what you tapped, and tell the office (or Precision Web Concepts support) exactly that — it makes the fix fast.",
+        "Still stuck? Use the support chat below — quick answers first, and Talk to a person if it can't help. Tell us what screen you were on and what you tapped; that makes the fix fast.",
       ],
     },
   ];
@@ -506,6 +508,9 @@ function HelpSection({ isOffice }: { isOffice: boolean }) {
                 {line}
               </p>
             ))}
+            {b.title === "Support" && (
+              <SupportChat businessName={businessName} accountEmail={accountEmail} />
+            )}
           </Card>
         </div>
       ))}
@@ -600,27 +605,34 @@ function FeaturesSection({
         tap Save.
       </p>
       <div className="mt-3">
-        <label className="label" htmlFor="feat-size">Business size</label>
-        <select
-          id="feat-size"
-          className="input"
-          disabled={!isOffice || busy}
-          value={size ?? ""}
-          onChange={(e) => {
-            const next = e.target.value as BusinessSize;
-            setSize(next);
-            setLocal(presetForSize(next));
-            setNote(null);
-          }}
-        >
-          <option value="" disabled>Choose a size…</option>
-          <option value="solo">Solo — just me</option>
-          <option value="small_team">Small team — me plus helpers</option>
-          <option value="company">Company — office + crews</option>
-        </select>
+        <span className="label">Business size</span>
+        {SIZE_OPTIONS.map((opt) => (
+          <label
+            key={opt.value}
+            className="toggle-row"
+            style={{ cursor: isOffice && !busy ? "pointer" : "default" }}
+          >
+            <input
+              type="radio"
+              name="feat-size"
+              value={opt.value}
+              disabled={!isOffice || busy}
+              checked={size === opt.value}
+              onChange={() => {
+                setSize(opt.value);
+                setLocal(presetForSize(opt.value));
+                setNote(null);
+              }}
+            />
+            <span>
+              <strong className="text-sm">{opt.label}</strong>
+              <span className="text-xs muted" style={{ display: "block" }}>{opt.description}</span>
+            </span>
+          </label>
+        ))}
         <p className="mt-1 text-xs muted">
-          Solo hides team invites and office approvals. Small team and Company show
-          everything. Picking a size resets the switches below.
+          Picking a size resets the switches below. Grow later? Switch anytime —
+          nothing is lost, and it doesn&apos;t change the price.
         </p>
       </div>
       <div className="mt-2">
@@ -797,18 +809,62 @@ function BillingSection() {
     );
   }
   const b = billing.data;
+  const startTrial = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await startFreeTrial();
+      void billing.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Card>
       <p className="text-sm" style={{ margin: 0 }}>
-        Subscription: <strong>{b.status ?? "none"}</strong>
-        {b.currentPeriodEnd ? ` · current period ends ${b.currentPeriodEnd.slice(0, 10)}` : ""}
-        {b.hasSubscription ? "" : " · free plan (4 jobs a month)"}
+        {b.hasSubscription ? (
+          <>Subscription: <strong>{b.status ?? "active"}</strong>
+          {b.currentPeriodEnd ? ` · current period ends ${b.currentPeriodEnd.slice(0, 10)}` : ""}</>
+        ) : b.inTrial ? (
+          <>Free trial: <strong>{b.trialDaysLeft} days left</strong>
+          {b.trialEndsAt ? ` · ends ${b.trialEndsAt.slice(0, 10)}` : ""} · full plan, no job limit</>
+        ) : b.trialStartedAt ? (
+          <>Free trial ended{b.trialEndsAt ? ` ${b.trialEndsAt.slice(0, 10)}` : ""} · free plan (4 jobs a month)</>
+        ) : (
+          <>Free plan (4 jobs a month)</>
+        )}
       </p>
+      {!b.hasSubscription && b.trialStartedAt && !b.inTrial && (
+        <p className="mt-1 text-xs" role="status">
+          Your free two months are over, so the full plan has switched off and
+          you&apos;re on the free plan (4 jobs a month). All your jobs and records are
+          still here and exportable — nothing was deleted. Subscribe below to turn the
+          full plan back on.
+        </p>
+      )}
+      {b.inTrial && (b.trialDaysLeft ?? 99) <= 14 && (
+        <p className="mt-1 text-xs" role="status">
+          Your free two months end {b.trialEndsAt?.slice(0, 10)}. Add a card below to keep
+          the full plan at $99/mo — or stay on the free plan (4 jobs a month). Nothing is
+          charged until you choose to pay.
+        </p>
+      )}
       <p className="mt-1 text-xs muted">
-        The paid plan is $99 a month month-to-month, or $75 a month billed annually ($900 a year), and lifts the job limit. Checkout runs in Stripe test
-        mode — no real charge. Cancelling ends access at the period end; your data stays
-        readable and exportable.
+        First two months free, no card required to start. After that the paid plan is
+        $99 a month month-to-month, or $75 a month billed annually ($900 a year), and
+        lifts the job limit — or stay on the free plan. We only ask for a card when you
+        choose to pay, and billing is automatic from then on. Cancelling ends access at
+        the period end; your data stays readable and exportable.
       </p>
+      {!b.hasSubscription && !b.trialStartedAt && (
+        <div className="mt-2">
+          <PrimaryBtn ariaLabel="Start free two months" disabled={busy} onClick={() => void startTrial()}>
+            {busy ? "Starting…" : "Start free 2 months — no card required"}
+          </PrimaryBtn>
+        </div>
+      )}
       <ErrBox error={error} />
       <div className="mt-2 row-wrap">
         {!b.hasSubscription ? (

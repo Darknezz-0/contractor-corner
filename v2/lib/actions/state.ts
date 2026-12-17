@@ -13,7 +13,9 @@ import {
   requireSess,
   workspaceFeatures,
   workspaceFreeJobLimit,
+  workspaceInTrial,
   workspaceIsPaid,
+  workspaceTrialEndsAt,
 } from "@/lib/db/session";
 import {
   isBusinessSize,
@@ -91,6 +93,7 @@ export async function getState() {
     businessName: ws?.business_name ?? "",
     trade: ws?.trade ?? "",
     accountName: sess.actorName,
+    accountEmail: sess.userEmail ?? "",
     role: sess.role,
     isOwner: sess.isOwner,
     inviteCode: ws?.invite_code ?? "",
@@ -121,6 +124,8 @@ export async function getState() {
     freeJobLimit: ws ? workspaceFreeJobLimit(ws) : 4,
     subscriptionStatus: ws?.subscription_status ?? null,
     isPaid: ws ? workspaceIsPaid(ws) : false,
+    inTrial: ws ? workspaceInTrial(ws) : false,
+    trialEndsAt: ws ? (workspaceTrialEndsAt(ws)?.toISOString() ?? null) : null,
   };
 }
 

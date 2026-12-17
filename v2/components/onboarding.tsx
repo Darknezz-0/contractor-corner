@@ -20,7 +20,7 @@ import { AdvisorQuestionnaire } from "@/components/advisor";
 import { Card, ErrBox, GhostBtn, LogoFull, PrimaryBtn } from "@/components/ui";
 import { errText } from "@/lib/helpers";
 import type { Role } from "@/lib/types";
-import type { BusinessSize } from "@/lib/features";
+import { SIZE_OPTIONS, type BusinessSize } from "@/lib/features";
 
 function RoleSelect({
   id,
@@ -373,20 +373,25 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 </p>
               </div>
               <div>
-                <label className="label" htmlFor="onb-size">Business size</label>
-                <select
-                  id="onb-size"
-                  className="input"
-                  value={businessSize}
-                  onChange={(e) => setBusinessSize(e.target.value as BusinessSize)}
-                >
-                  <option value="solo">Solo — just me</option>
-                  <option value="small_team">Small team — me plus helpers</option>
-                  <option value="company">Company — office + crews</option>
-                </select>
+                <span className="label">Business size</span>
+                {SIZE_OPTIONS.map((opt) => (
+                  <label key={opt.value} className="toggle-row" style={{ cursor: "pointer" }}>
+                    <input
+                      type="radio"
+                      name="onb-size"
+                      value={opt.value}
+                      checked={businessSize === opt.value}
+                      onChange={() => setBusinessSize(opt.value)}
+                    />
+                    <span>
+                      <strong className="text-sm">{opt.label}</strong>
+                      <span className="text-xs muted" style={{ display: "block" }}>{opt.description}</span>
+                    </span>
+                  </label>
+                ))}
                 <p className="mt-1 text-xs muted">
-                  The app shapes itself to fit: solo hides team and approval screens. Change
-                  anything later in Setup → Features.
+                  Not sure? Pick the closest. Grow later? Switch anytime in Setup —
+                  nothing is lost, and it doesn&apos;t change the price.
                 </p>
               </div>
               <ErrBox error={createError} />
