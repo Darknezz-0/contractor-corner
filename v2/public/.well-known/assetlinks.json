@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.fieldndesk.app",
+    "sha256_cert_fingerprints": ["96:37:5F:D1:0E:C3:67:FE:02:28:4A:15:12:5F:1B:0D:70:DC:B3:CF:E9:92:80:EC:0F:4F:31:A4:C2:F8:F0:03"]
+  }
+}]
