@@ -97,7 +97,7 @@ export default async function SignInPage({
           New here? <Link href="/sign-up">Create an account</Link>
         </p>
         <p className="auth-switch" style={{ fontSize: 12 }}>
-          <Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Service</Link> · <Link href="/disclaimer">Legal Disclaimer</Link>
+          <Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Service</Link> · <Link href="/disclaimer">Legal Disclaimer</Link> · <Link href="/cookies">Cookie Policy</Link> · <Link href="/acceptable-use">Acceptable Use</Link>
         </p>
       </div>
     </main>
