@@ -20,6 +20,7 @@ export function AdminView() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
+  const [planFilter, setPlanFilter] = useState<"all" | "subscribed" | "trial" | "free">("all");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -126,9 +127,22 @@ export function AdminView() {
             placeholder="Search businesses by name…" aria-label="Search businesses"
             style={{ marginBottom: "0.75rem" }}
           />
-          {(tab === "Businesses"
-            ? data.businesses
-            : data.businesses.filter((b) => b.subscriptionStatus === "active" || b.inTrial)
+          <div className="row-wrap" style={{ gap: "0.5rem", marginBottom: "0.75rem" }}>
+            {(["all", "subscribed", "trial", "free"] as const).map((f) => (
+              <button key={f} type="button" onClick={() => setPlanFilter(f)}
+                style={{ padding: "0.45rem 0.85rem", borderRadius: 999, cursor: "pointer",
+                  border: planFilter === f ? "2px solid var(--accent)" : "1px solid var(--border)",
+                  background: "var(--surface)", color: "var(--text)", textTransform: "capitalize" }}>
+                {f}
+              </button>
+            ))}
+          </div>
+          {data.businesses.filter((b) =>
+            tab === "Billing / Trials" ? (b.subscriptionStatus === "active" || b.inTrial)
+            : planFilter === "all" ? true
+            : planFilter === "subscribed" ? b.subscriptionStatus === "active"
+            : planFilter === "trial" ? b.inTrial
+            : b.subscriptionStatus !== "active" && !b.inTrial,
           ).map(businessCard)}
           {data.businesses.length === 0 && (
             <Card><p className="text-sm" style={{ margin: 0 }}>No businesses match.</p></Card>
