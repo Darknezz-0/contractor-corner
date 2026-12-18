@@ -44,26 +44,43 @@ async function audit(adminEmail: string, action: string, target?: string, detail
   }
 }
 
-export async function getAdminOverview() {
+export async function getAdminOverview(page = 0, search = "") {
   const adminEmail = await requireAdmin();
   const db = adminDb();
-  const [workspaces, memberships, accounts, jobs] = await Promise.all([
-    db.from("workspaces").select(
-      "id, business_name, trade, business_size, created_at, subscription_status, trial_started_at, trial_ends_at, owner_account_id",
-    ).order("created_at", { ascending: false }),
-    db.from("memberships").select("workspace_id, account_id, role"),
-    db.from("accounts").select("id, display_name"),
-    db.from("jobs").select("workspace_id, created_at"),
-  ]);
+  const PAGE = 25;
+  const now = Date.now();
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  let wsQuery = db.from("workspaces").select(
+    "id, business_name, trade, business_size, created_at, subscription_status, trial_started_at, trial_ends_at, owner_account_id",
+    { count: "exact" },
+  ).order("created_at", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
+  if (search.trim()) wsQuery = wsQuery.ilike("business_name", `%${search.trim()}%`);
+  const [workspaces, bizCount, memCount, officeCount, fieldCount, jobCount, monthJobs, trialCount, subCount] =
+    await Promise.all([
+      wsQuery,
+      db.from("workspaces").select("id", { count: "exact", head: true }),
+      db.from("memberships").select("id", { count: "exact", head: true }),
+      db.from("memberships").select("id", { count: "exact", head: true }).eq("role", "office"),
+      db.from("memberships").select("id", { count: "exact", head: true }).eq("role", "field"),
+      db.from("jobs").select("id", { count: "exact", head: true }),
+      db.from("jobs").select("id", { count: "exact", head: true }).gte("created_at", `${monthPrefix}-01`),
+      db.from("workspaces").select("id", { count: "exact", head: true }).gt("trial_ends_at", new Date(now).toISOString()),
+      db.from("workspaces").select("id", { count: "exact", head: true }).eq("subscription_status", "active"),
+    ]);
   const ws = (workspaces.data ?? []) as Record<string, unknown>[];
+  const ids = ws.map((w) => w.id as number);
+  const [memberships, accounts, jobs] = ids.length
+    ? await Promise.all([
+        db.from("memberships").select("workspace_id, account_id, role").in("workspace_id", ids),
+        db.from("accounts").select("id, display_name").in("id", ws.map((w) => w.owner_account_id as string)),
+        db.from("jobs").select("workspace_id, created_at").in("workspace_id", ids),
+      ])
+    : [{ data: [] }, { data: [] }, { data: [] }];
   const mem = (memberships.data ?? []) as { workspace_id: number; account_id: string; role: string }[];
   const acc = new Map(
     ((accounts.data ?? []) as { id: string; display_name: string | null }[]).map((a) => [a.id, a.display_name]),
   );
   const jobRows = (jobs.data ?? []) as { workspace_id: number; created_at: string }[];
-  const now = Date.now();
-  const monthPrefix = new Date().toISOString().slice(0, 7);
-
   const businesses = ws.map((w) => {
     const members = mem.filter((m) => m.workspace_id === w.id);
     const trialEnds = w.trial_ends_at ? new Date(w.trial_ends_at as string).getTime() : null;
@@ -86,25 +103,26 @@ export async function getAdminOverview() {
       trialEndsAt: (w.trial_ends_at as string) ?? null,
     };
   });
-
   const { data: auditRows } = await db
     .from("admin_audit_log")
     .select("admin_email, action, target, created_at")
     .order("created_at", { ascending: false })
-    .limit(20);
-
+    .limit(50);
   return {
     totals: {
-      businesses: businesses.length,
-      members: mem.length,
-      office: mem.filter((m) => m.role === "office").length,
-      field: mem.filter((m) => m.role === "field").length,
-      jobs: jobRows.length,
-      jobsThisMonth: jobRows.filter((j) => j.created_at.slice(0, 7) === monthPrefix).length,
-      inTrial: businesses.filter((b) => b.inTrial).length,
-      subscribed: businesses.filter((b) => b.subscriptionStatus === "active").length,
+      businesses: bizCount.count ?? 0,
+      members: memCount.count ?? 0,
+      office: officeCount.count ?? 0,
+      field: fieldCount.count ?? 0,
+      jobs: jobCount.count ?? 0,
+      jobsThisMonth: monthJobs.count ?? 0,
+      inTrial: trialCount.count ?? 0,
+      subscribed: subCount.count ?? 0,
     },
     businesses,
+    page,
+    pageSize: PAGE,
+    filteredTotal: workspaces.count ?? businesses.length,
     recentAdminActions: (auditRows ?? []) as {
       admin_email: string; action: string; target: string | null; created_at: string;
     }[],

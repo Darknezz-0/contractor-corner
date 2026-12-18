@@ -424,7 +424,7 @@ export function SetupView() {
       <Section title="Platform admin">
         <Card>
           <p className="text-sm" style={{ margin: 0 }}>
-            <a href="/admin">Open admin backend</a> — member counts, businesses,
+            <a href="/admin">Open Platform Admin</a> — member counts, businesses,
             login help. Platform admins only.
           </p>
         </Card>

@@ -1,135 +1,187 @@
 "use client";
 
-// Admin backend screen (Rob, Dec 16, 2026): counts, businesses,
-// login help. Only platform admins can load the data; everyone else
-// gets a plain refusal from the server.
+// Platform Admin shell (Rob, Dec 18, 2026): its own categorized area,
+// distinct from the business app — tabs, search + pagination (build
+// for scale), obvious exit back to the app. Server-gated to the
+// admin email allowlist; everyone else gets a plain refusal.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { adminLoginHelp, getAdminOverview } from "@/lib/actions/admin";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
-import { useLoad } from "@/components/outbox-context";
 import { errText } from "@/lib/helpers";
 
+type Overview = Awaited<ReturnType<typeof getAdminOverview>>;
+const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Login Help", "Audit Log"] as const;
+
 export function AdminView() {
-  const overview = useLoad(() => getAdminOverview());
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Dashboard");
+  const [data, setData] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [helpError, setHelpError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    getAdminOverview(page, search)
+      .then((d) => { if (live) { setData(d); setError(null); } })
+      .catch((e) => { if (live) setError(errText(e)); });
+    return () => { live = false; };
+  }, [page, search]);
 
   const help = async (kind: "password_reset" | "resend_confirmation") => {
     if (!email.trim()) return;
-    setBusy(true);
-    setNote(null);
-    setError(null);
+    setBusy(true); setNote(null); setHelpError(null);
     try {
       const r = await adminLoginHelp({ email: email.trim(), kind });
-      setNote(
-        kind === "password_reset"
-          ? `Password reset email sent to ${r.email}.`
-          : `Confirmation email resent to ${r.email}.`,
-      );
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setBusy(false);
-    }
+      setNote(kind === "password_reset"
+        ? `Password reset email sent to ${r.email}.`
+        : `Confirmation email resent to ${r.email}.`);
+    } catch (e) { setHelpError(errText(e)); } finally { setBusy(false); }
   };
 
-  if (overview.loading) return <p className="text-sm muted">Loading admin…</p>;
-  if (overview.error || !overview.data) {
+  if (error) {
     return (
-      <Section title="Admin">
-        <Card>
-          <p className="text-sm" style={{ margin: 0 }}>
-            This area is for platform admins only.
-          </p>
-        </Card>
+      <Section title="Platform Admin">
+        <Card><p className="text-sm" style={{ margin: 0 }}>This area is for platform admins only.</p></Card>
       </Section>
     );
   }
-  const d = overview.data;
-  const t = d.totals;
+  if (!data) return <p className="text-sm muted">Loading admin…</p>;
+  const t = data.totals;
+  const pages = Math.max(1, Math.ceil(data.filteredTotal / data.pageSize));
+
+  const businessCard = (b: Overview["businesses"][number]) => (
+    <Card key={b.id}>
+      <p className="text-sm" style={{ margin: 0 }}>
+        <strong>{b.businessName || "(unnamed)"}</strong>
+        {b.trade ? ` · ${b.trade}` : ""}{b.size ? ` · ${b.size}` : ""}
+      </p>
+      <p className="mt-1 text-xs muted">
+        Owner {b.ownerName || "—"} · {b.memberCount} members ({b.officeCount} office,{" "}
+        {b.fieldCount} field) · {b.jobsTotal} jobs ({b.jobsThisMonth} this month) ·{" "}
+        {b.subscriptionStatus === "active"
+          ? "subscribed"
+          : b.inTrial ? `free trial until ${b.trialEndsAt?.slice(0, 10)}` : "free plan"}
+        {b.createdAt ? ` · joined ${b.createdAt.slice(0, 10)}` : ""}
+      </p>
+    </Card>
+  );
+
   return (
     <div>
-      <Section title="Platform">
-        <Card>
-          <p className="text-sm" style={{ margin: 0 }}>
-            <strong>{t.businesses}</strong> businesses · <strong>{t.members}</strong> members
-            ({t.office} office, {t.field} field) · <strong>{t.jobs}</strong> jobs total
-            ({t.jobsThisMonth} this month) · <strong>{t.inTrial}</strong> in free trial ·{" "}
-            <strong>{t.subscribed}</strong> subscribed
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+        <div>
+          <h1 className="font-display" style={{ fontSize: "1.8rem", margin: 0, textTransform: "uppercase" }}>
+            Platform Admin
+          </h1>
+          <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>
+            FieldNDesk operations · signed in as {data.adminEmail}
           </p>
-          <p className="mt-1 text-xs muted">Signed in as admin: {d.adminEmail}</p>
-        </Card>
-      </Section>
+        </div>
+        <Link href="/jobs" className="btn-ghost" style={{ padding: "0.7rem 1rem", borderRadius: 10, textDecoration: "none" }}>
+          ← Back to my business
+        </Link>
+      </div>
 
-      <Section title="Login help">
-        <Card>
-          <label className="label" htmlFor="admin-help-email">User email</label>
-          <input
-            id="admin-help-email"
-            className="input"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="person@example.com"
-          />
-          <div className="mt-2 row-wrap">
-            <PrimaryBtn ariaLabel="Send password reset" disabled={busy || !email.trim()} onClick={() => void help("password_reset")}>
-              Send password reset
-            </PrimaryBtn>
-            <PrimaryBtn ariaLabel="Resend confirmation email" disabled={busy || !email.trim()} onClick={() => void help("resend_confirmation")}>
-              Resend confirmation
-            </PrimaryBtn>
-          </div>
-          <p className="mt-1 text-xs muted">
-            The email goes to the user — you never see their link or password. Every
-            action is logged below.
-          </p>
-          {note && <p className="mt-1 text-sm" role="status">{note}</p>}
-          <ErrBox error={error} />
-        </Card>
-      </Section>
+      <div className="row-wrap" style={{ marginTop: "1rem", gap: "0.5rem" }} role="tablist" aria-label="Admin sections">
+        {TABS.map((name) => (
+          <button
+            key={name} type="button" role="tab" aria-selected={tab === name}
+            onClick={() => setTab(name)}
+            style={{
+              padding: "0.65rem 1rem", borderRadius: 999, cursor: "pointer",
+              border: tab === name ? "2px solid var(--accent)" : "1px solid var(--border)",
+              background: tab === name ? "var(--surface2)" : "var(--surface)",
+              color: "var(--text)", fontWeight: tab === name ? 700 : 500,
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
 
-      <Section title="Businesses">
-        {d.businesses.map((b) => (
-          <Card key={b.id}>
-            <p className="text-sm" style={{ margin: 0 }}>
-              <strong>{b.businessName || "(unnamed)"}</strong>
-              {b.trade ? ` · ${b.trade}` : ""}{b.size ? ` · ${b.size}` : ""}
-            </p>
-            <p className="mt-1 text-xs muted">
-              Owner {b.ownerName || "—"} · {b.memberCount} members ({b.officeCount} office,{" "}
-              {b.fieldCount} field) · {b.jobsTotal} jobs ({b.jobsThisMonth} this month) ·{" "}
-              {b.subscriptionStatus === "active"
-                ? "subscribed"
-                : b.inTrial
-                  ? `free trial until ${b.trialEndsAt?.slice(0, 10)}`
-                  : "free plan"}
-              {b.createdAt ? ` · joined ${b.createdAt.slice(0, 10)}` : ""}
+      {tab === "Dashboard" && (
+        <Section title="Platform totals">
+          <Card>
+            <p className="text-sm" style={{ margin: 0, lineHeight: 1.7 }}>
+              <strong>{t.businesses}</strong> businesses · <strong>{t.members}</strong> members
+              ({t.office} office, {t.field} field)<br />
+              <strong>{t.jobs}</strong> jobs total ({t.jobsThisMonth} this month)<br />
+              <strong>{t.inTrial}</strong> in free trial · <strong>{t.subscribed}</strong> subscribed
             </p>
           </Card>
-        ))}
-        {d.businesses.length === 0 && (
-          <Card><p className="text-sm" style={{ margin: 0 }}>No businesses yet.</p></Card>
-        )}
-      </Section>
+        </Section>
+      )}
 
-      <Section title="Recent admin actions">
-        <Card>
-          {d.recentAdminActions.length === 0 ? (
-            <p className="text-sm" style={{ margin: 0 }}>Nothing logged yet.</p>
-          ) : (
-            d.recentAdminActions.map((a, i) => (
+      {(tab === "Businesses" || tab === "Billing / Trials") && (
+        <Section title={tab}>
+          <input
+            className="input" type="search" value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+            placeholder="Search businesses by name…" aria-label="Search businesses"
+            style={{ marginBottom: "0.75rem" }}
+          />
+          {(tab === "Businesses"
+            ? data.businesses
+            : data.businesses.filter((b) => b.subscriptionStatus === "active" || b.inTrial)
+          ).map(businessCard)}
+          {data.businesses.length === 0 && (
+            <Card><p className="text-sm" style={{ margin: 0 }}>No businesses match.</p></Card>
+          )}
+          <div className="row-wrap" style={{ marginTop: "0.75rem", alignItems: "center", gap: "0.75rem" }}>
+            <button type="button" className="btn-ghost" disabled={page === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}>← Previous</button>
+            <span className="text-xs muted">Page {page + 1} of {pages} · {data.filteredTotal} businesses</span>
+            <button type="button" className="btn-ghost" disabled={page + 1 >= pages}
+              onClick={() => setPage((p) => p + 1)}>Next →</button>
+          </div>
+        </Section>
+      )}
+
+      {tab === "Login Help" && (
+        <Section title="Login help">
+          <Card>
+            <label className="label" htmlFor="admin-help-email">User email</label>
+            <input
+              id="admin-help-email" className="input" type="email" value={email}
+              onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com"
+            />
+            <div className="mt-2 row-wrap">
+              <PrimaryBtn ariaLabel="Send password reset" disabled={busy || !email.trim()} onClick={() => void help("password_reset")}>
+                Send password reset
+              </PrimaryBtn>
+              <PrimaryBtn ariaLabel="Resend confirmation email" disabled={busy || !email.trim()} onClick={() => void help("resend_confirmation")}>
+                Resend confirmation
+              </PrimaryBtn>
+            </div>
+            <p className="mt-1 text-xs muted">
+              The email goes to the user — you never see their link or password. Every action is audit-logged.
+            </p>
+            {note && <p className="mt-1 text-sm" role="status">{note}</p>}
+            <ErrBox error={helpError} />
+          </Card>
+        </Section>
+      )}
+
+      {tab === "Audit Log" && (
+        <Section title="Admin audit log">
+          <Card>
+            {data.recentAdminActions.length === 0 ? (
+              <p className="text-sm" style={{ margin: 0 }}>Nothing logged yet.</p>
+            ) : data.recentAdminActions.map((a, i) => (
               <p key={i} className="text-xs" style={{ margin: i === 0 ? 0 : "0.25rem 0 0" }}>
                 {a.created_at.slice(0, 16).replace("T", " ")} · {a.admin_email} · {a.action}
                 {a.target ? ` · ${a.target}` : ""}
               </p>
-            ))
-          )}
-        </Card>
-      </Section>
+            ))}
+          </Card>
+        </Section>
+      )}
     </div>
   );
 }
