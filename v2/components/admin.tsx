@@ -7,12 +7,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminLoginHelp, getAdminOverview } from "@/lib/actions/admin";
+import { adminLoginHelp, getAdminOverview, getAdminTickets, updateAdminTicket } from "@/lib/actions/admin";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
 import { errText } from "@/lib/helpers";
 
 type Overview = Awaited<ReturnType<typeof getAdminOverview>>;
-const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Login Help", "Audit Log"] as const;
+const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Support", "Login Help", "Audit Log"] as const;
 
 export function AdminView() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Dashboard");
@@ -25,6 +25,14 @@ export function AdminView() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [helpError, setHelpError] = useState<string | null>(null);
+  const [tickets, setTickets] = useState<Awaited<ReturnType<typeof getAdminTickets>> | null>(null);
+  const [ticketStatus, setTicketStatus] = useState("open");
+  useEffect(() => {
+    if (tab !== "Support") return;
+    let live = true;
+    getAdminTickets(0, "", ticketStatus).then((d) => { if (live) setTickets(d); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [tab, ticketStatus]);
 
   useEffect(() => {
     let live = true;
@@ -168,6 +176,49 @@ export function AdminView() {
             <button type="button" className="btn-ghost" disabled={page + 1 >= pages}
               onClick={() => setPage((p) => p + 1)}>Next →</button>
           </div>
+        </Section>
+      )}
+
+      {tab === "Support" && (
+        <Section title="Support tickets">
+          <div className="row-wrap" style={{ gap: "0.5rem", marginBottom: "0.75rem" }}>
+            {["open", "waiting", "closed", "all"].map((s) => (
+              <button key={s} type="button" onClick={() => setTicketStatus(s)}
+                style={{ padding: "0.45rem 0.85rem", borderRadius: 999, cursor: "pointer",
+                  border: ticketStatus === s ? "2px solid var(--accent)" : "1px solid var(--border)",
+                  background: "var(--surface)", color: "var(--text)", textTransform: "capitalize" }}>
+                {s}
+              </button>
+            ))}
+          </div>
+          {!tickets && <p className="text-sm muted">Loading tickets…</p>}
+          {tickets && tickets.tickets.length === 0 && (
+            <Card><p className="text-sm" style={{ margin: 0 }}>No {ticketStatus} tickets.</p></Card>
+          )}
+          {tickets?.tickets.map((tk) => (
+            <Card key={tk.id}>
+              <p className="text-sm" style={{ margin: 0 }}>
+                <strong>#{tk.id}</strong> · {tk.business_name || "—"} · {tk.requester_name || ""} ({tk.requester_role || ""})
+              </p>
+              <p className="mt-1 text-xs muted">
+                {tk.reply_email} · {tk.created_at.slice(0, 16).replace("T", " ")} · {tk.status}
+              </p>
+              <p className="mt-1 text-sm">{tk.message}</p>
+              <div className="mt-2 row-wrap" style={{ gap: "0.5rem" }}>
+                <a className="btn-ghost" style={{ padding: "0.5rem 0.9rem", borderRadius: 8, textDecoration: "none" }}
+                  href={`mailto:${tk.reply_email}?subject=Re: FieldNDesk support %23${tk.id}`}>
+                  Reply by email
+                </a>
+                {tk.status !== "closed" && (
+                  <button type="button" className="btn-ghost"
+                    onClick={() => void updateAdminTicket({ id: tk.id, status: "closed" })
+                      .then(() => getAdminTickets(0, "", ticketStatus)).then(setTickets)}>
+                    Mark closed
+                  </button>
+                )}
+              </div>
+            </Card>
+          ))}
         </Section>
       )}
 

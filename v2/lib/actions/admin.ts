@@ -159,3 +159,35 @@ export async function adminLoginHelp(input: z.infer<typeof loginHelpRequest>) {
   if (error) throw new Error(`Couldn't send: ${error.message}`);
   return { sent: true as const, kind: args.kind, email: args.email };
 }
+
+
+/** Support tickets for the admin Support tab (search + pagination). */
+export async function getAdminTickets(page = 0, search = "", status = "open") {
+  await requireAdmin();
+  const db = adminDb();
+  const PAGE = 25;
+  let q = db.from("support_tickets")
+    .select("id, business_name, requester_name, requester_role, reply_email, message, status, priority, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(page * PAGE, page * PAGE + PAGE - 1);
+  if (status !== "all") q = q.eq("status", status);
+  if (search.trim()) q = q.or(`business_name.ilike.%${search.trim()}%,reply_email.ilike.%${search.trim()}%,message.ilike.%${search.trim()}%`);
+  const { data, count } = await q;
+  return { tickets: data ?? [], total: count ?? 0, page, pageSize: PAGE };
+}
+
+const ticketUpdate = z.object({
+  id: z.number().int().positive(),
+  status: z.enum(["open", "waiting", "closed"]),
+});
+
+export async function updateAdminTicket(input: z.infer<typeof ticketUpdate>) {
+  const adminEmail = await requireAdmin();
+  const args = ticketUpdate.parse(input);
+  const { error } = await adminDb().from("support_tickets")
+    .update({ status: args.status, updated_at: new Date().toISOString() })
+    .eq("id", args.id);
+  if (error) throw new Error(error.message);
+  await audit(adminEmail, "ticket_status", `#${args.id}`, args.status);
+  return { ok: true as const };
+}

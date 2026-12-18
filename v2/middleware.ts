@@ -8,7 +8,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/callback", "/auth/callback", "/manifest.webmanifest", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use"];
+const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/callback", "/auth/callback", "/manifest.webmanifest", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/help"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });
