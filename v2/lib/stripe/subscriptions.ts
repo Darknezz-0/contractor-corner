@@ -157,13 +157,14 @@ export async function createCheckoutSession(args: {
   }
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
+    client_reference_id: String(args.workspaceId),
     customer: customerId,
     line_items: [{ price: stripePriceId(args.plan ?? "monthly"), quantity: 1 }],
     success_url: `${appUrl()}/setup?billing=success`,
     cancel_url: `${appUrl()}/setup?billing=cancelled`,
     metadata: { workspace_id: String(args.workspaceId), plan: args.plan ?? "monthly" },
     subscription_data: { metadata: { workspace_id: String(args.workspaceId) } },
-  });
+  }, { idempotencyKey: `checkout-${args.workspaceId}-${args.plan ?? "monthly"}-${Math.floor(Date.now() / 600000)}` });
   return { url: session.url, sessionId: session.id };
 }
 

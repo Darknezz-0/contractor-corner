@@ -44,6 +44,11 @@ export async function POST(req: Request) {
   }
 
   try {
+    // Dedupe: Stripe retries deliveries; process each event once.
+    const { createServiceSupabaseClient: svc } = await import("@/lib/supabase/server");
+    const { error: dupeError } = await svc().from("stripe_events")
+      .insert({ event_id: event.id, event_type: event.type });
+    if (dupeError) return NextResponse.json({ received: true, duplicate: true });
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
@@ -56,7 +61,22 @@ export async function POST(req: Request) {
       }
       case "customer.subscription.created":
       case "customer.subscription.updated": {
-        await applySubscriptionEvent(event.data.object as Stripe.Subscription);
+        // Re-fetch: never trust the payload snapshot (out-of-order safe).
+        const stripe = getStripeClient();
+        const sub = await stripe.subscriptions.retrieve(
+          (event.data.object as Stripe.Subscription).id,
+        );
+        await applySubscriptionEvent(sub);
+        break;
+      }
+      case "invoice.paid": {
+        const invoice = event.data.object as Stripe.Invoice;
+        const subId = typeof (invoice as unknown as { subscription?: unknown }).subscription === "string"
+          ? (invoice as unknown as { subscription: string }).subscription : null;
+        if (subId) {
+          const stripe = getStripeClient();
+          await applySubscriptionEvent(await stripe.subscriptions.retrieve(subId));
+        }
         break;
       }
       case "customer.subscription.deleted": {
