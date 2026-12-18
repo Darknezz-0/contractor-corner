@@ -179,7 +179,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
               <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>3. Check your starter price book</p>
               <p className="mt-1 text-sm muted">Example prices for your trade are in Prices — edit them to yours.</p>
             </div>
-            <PrimaryBtn ariaLabel="Go to my jobs" onClick={() => router.push("/onboarding?advisor=1")}>
+            <PrimaryBtn ariaLabel="Go to my jobs" onClick={() => { window.location.href = "/onboarding?advisor=1"; }}>
               Continue
             </PrimaryBtn>
           </div>
