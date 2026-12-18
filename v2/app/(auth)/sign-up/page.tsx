@@ -80,6 +80,9 @@ export default async function SignUpPage({
         <p className="auth-switch">
           Already have an account? <Link href="/sign-in">Sign in</Link>
         </p>
+        <p className="auth-switch" style={{ fontSize: 12 }}>
+          <Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Service</Link> · <Link href="/disclaimer">Legal Disclaimer</Link>
+        </p>
       </div>
     </main>
   );
