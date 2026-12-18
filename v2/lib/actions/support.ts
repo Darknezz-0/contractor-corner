@@ -43,7 +43,7 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "FieldNDesk <fieldndesk@precisionwebconcepts.com>",
+      from: "FieldNDesk <support@fieldndesk.com>",
       to: ["fieldndesk@gmail.com"],
       reply_to: args.replyEmail,
       subject: `FieldNDesk support #${ticketId ?? "?"} — ${sess.workspace.business_name ?? "a business"}`,
