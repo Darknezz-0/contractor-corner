@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
 import { getBillingStatus, openBillingPortal, startFreeTrial, startSubscriptionCheckout } from "@/lib/actions/billing";
 import { exportData } from "@/lib/actions/money";
+import { deleteAccount } from "@/lib/actions/account";
 import { regenerateInviteCode, removeMember, setMemberRole, updateFeatures, updateWorkspace } from "@/lib/actions/state";
 import { getState } from "@/lib/actions/state";
 import { getSyncStatus, listSyncConflicts, resolveSyncConflict } from "@/lib/actions/sync";
@@ -496,6 +497,12 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
       ],
     },
     {
+      title: "Delete account",
+      lines: [
+        "Deleting is permanent. Business owners: this removes the whole business workspace and its records, plus your login. Team members: this removes your login and access; business records stay with the business. Export your data first if you need a copy.",
+      ],
+    },
+    {
       title: "Support",
       lines: [
         "Something look wrong? Red text means something failed or needs fixing; green means it saved or worked. Amber means waiting or needs a look, not an error.",
@@ -520,6 +527,7 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
             {b.title === "Support" && (
               <SupportChat businessName={businessName} accountEmail={accountEmail} />
             )}
+            {b.title === "Delete account" && <DeleteAccountBox />}
           </Card>
         </div>
       ))}
@@ -898,5 +906,38 @@ function BillingSection() {
         </p>
       )}
     </Card>
+  );
+}
+
+
+function DeleteAccountBox() {
+  const [confirm, setConfirm] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div style={{ marginTop: "0.75rem" }}>
+      <input
+        value={confirm}
+        onChange={(e) => setConfirm(e.target.value)}
+        placeholder="Type DELETE to confirm"
+        aria-label="Type DELETE to confirm account deletion"
+        style={{ width: "100%", padding: "0.6rem", borderRadius: 8, border: "1px solid var(--border, #ccc)" }}
+      />
+      {err && <ErrBox error={err} />}
+      <div style={{ marginTop: "0.5rem" }}>
+        <GhostBtn
+          disabled={busy || confirm !== "DELETE"}
+          onClick={async () => {
+            setBusy(true); setErr(null);
+            try {
+              await deleteAccount({ confirm: "DELETE" });
+              window.location.href = "/sign-in";
+            } catch (e) { setErr(errText(e)); setBusy(false); }
+          }}
+        >
+          {busy ? "Deleting…" : "Delete my account permanently"}
+        </GhostBtn>
+      </div>
+    </div>
   );
 }

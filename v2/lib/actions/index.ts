@@ -78,3 +78,4 @@ export {
   startSubscriptionCheckout, // NEW
   openBillingPortal, // NEW
 } from "./billing";
+export { deleteAccount } from "./account";
