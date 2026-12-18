@@ -252,8 +252,8 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
           </form>
         </Card>
       ) : (
-        <div className="mt-6" style={{ display: "grid", gap: "1rem" }}>
-          <p className="text-sm muted" style={{ margin: 0 }}>
+        <div style={{ display: "grid", gap: "1.25rem", marginTop: "1.5rem" }}>
+          <p className="muted" style={{ margin: 0, fontSize: "1.05rem", lineHeight: 1.55 }}>
             Welcome, <strong style={{ color: "var(--text)" }}>{data.accountName}</strong>.
             Now connect your account to a business. Everything you see from here on belongs
             to that business only — other businesses can&apos;t see it, and you can&apos;t see theirs.
@@ -283,19 +283,19 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
 
           {choice === null && (
             <>
-              <p className="section-title" style={{ fontSize: "1.25rem", margin: 0 }}>
+              <p className="section-title" style={{ fontSize: "1.6rem", margin: 0, lineHeight: 1.25 }}>
                 Creating a business, or joining your crew?
               </p>
               <button
                 type="button"
                 aria-label="I'm setting up my business"
                 onClick={() => setChoice("create")}
-                style={{ textAlign: "left", background: "var(--surface)", border: "2px solid var(--accent)", borderRadius: "var(--radius)", padding: "1rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+                style={{ textAlign: "left", background: "var(--surface)", border: "2px solid var(--accent)", borderRadius: "var(--radius)", padding: "1.6rem 1.4rem", minHeight: "9.5rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
               >
-                <span className="font-display" style={{ fontSize: "1.375rem", fontWeight: 700, textTransform: "uppercase" }}>
+                <span className="font-display" style={{ fontSize: "1.65rem", fontWeight: 700, textTransform: "uppercase", lineHeight: 1.2 }}>
                   I&apos;m setting up my business
                 </span>
-                <span className="mt-1 text-sm muted" style={{ display: "block" }}>
+                <span className="mt-2 muted" style={{ display: "block", fontSize: "1.05rem", lineHeight: 1.55 }}>
                   You&apos;re the owner / office. You run the jobs, estimates, invoices and
                   money — and invite your crew with a code.
                 </span>
@@ -304,12 +304,12 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 type="button"
                 aria-label="I'm joining my crew"
                 onClick={() => setChoice("join")}
-                style={{ textAlign: "left", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+                style={{ textAlign: "left", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1.6rem 1.4rem", minHeight: "9.5rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
               >
-                <span className="font-display" style={{ fontSize: "1.375rem", fontWeight: 700, textTransform: "uppercase" }}>
+                <span className="font-display" style={{ fontSize: "1.65rem", fontWeight: 700, textTransform: "uppercase", lineHeight: 1.2 }}>
                   I&apos;m joining my crew
                 </span>
-                <span className="mt-1 text-sm muted" style={{ display: "block" }}>
+                <span className="mt-2 muted" style={{ display: "block", fontSize: "1.05rem", lineHeight: 1.55 }}>
                   You work in the field. You see your jobs, photos and notes — no money
                   screens. You&apos;ll need the invite code from your office.
                 </span>
