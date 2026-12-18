@@ -55,7 +55,7 @@ export async function getAdminOverview(page = 0, search = "") {
     { count: "exact" },
   ).order("created_at", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
   if (search.trim()) wsQuery = wsQuery.ilike("business_name", `%${search.trim()}%`);
-  const [workspaces, bizCount, memCount, officeCount, fieldCount, jobCount, monthJobs, trialCount, subCount] =
+  const [workspaces, bizCount, memCount, officeCount, fieldCount, jobCount, monthJobs, trialCount, subCount, trialEndingSoon] =
     await Promise.all([
       wsQuery,
       db.from("workspaces").select("id", { count: "exact", head: true }),
@@ -66,6 +66,7 @@ export async function getAdminOverview(page = 0, search = "") {
       db.from("jobs").select("id", { count: "exact", head: true }).gte("created_at", `${monthPrefix}-01`),
       db.from("workspaces").select("id", { count: "exact", head: true }).gt("trial_ends_at", new Date(now).toISOString()),
       db.from("workspaces").select("id", { count: "exact", head: true }).eq("subscription_status", "active"),
+      db.from("workspaces").select("id", { count: "exact", head: true }).gt("trial_ends_at", new Date(now).toISOString()).lt("trial_ends_at", new Date(now + 3 * 86400000).toISOString()),
     ]);
   const ws = (workspaces.data ?? []) as Record<string, unknown>[];
   const ids = ws.map((w) => w.id as number);
@@ -118,6 +119,7 @@ export async function getAdminOverview(page = 0, search = "") {
       jobsThisMonth: monthJobs.count ?? 0,
       inTrial: trialCount.count ?? 0,
       subscribed: subCount.count ?? 0,
+      trialEndingSoon: trialEndingSoon.count ?? 0,
     },
     businesses,
     page,

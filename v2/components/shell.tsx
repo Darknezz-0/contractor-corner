@@ -99,6 +99,7 @@ function ShellInner({
 
       <main className="cc-main">{children}</main>
 
+      {pathname !== "/admin" && (
       <nav aria-label="Main" className="cc-nav">
         <div className="cc-nav-inner">
           {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
@@ -114,6 +115,7 @@ function ShellInner({
           ))}
         </div>
       </nav>
+      )}
     </div>
   );
 }

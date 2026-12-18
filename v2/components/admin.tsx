@@ -115,6 +115,20 @@ export function AdminView() {
               <strong>{t.jobs}</strong> jobs total ({t.jobsThisMonth} this month)<br />
               <strong>{t.inTrial}</strong> in free trial · <strong>{t.subscribed}</strong> subscribed
             </p>
+            {t.trialEndingSoon > 0 && (
+              <p className="mt-2 text-sm" role="alert">
+                ⚠ {t.trialEndingSoon} trial{t.trialEndingSoon === 1 ? "" : "s"} ending within 3 days
+              </p>
+            )}
+          </Card>
+          <Card>
+            <p className="text-sm" style={{ margin: 0, fontWeight: 600 }}>Recent signups</p>
+            {data.businesses.slice(0, 5).map((b) => (
+              <p key={b.id} className="mt-1 text-xs muted">
+                {b.businessName || "(unnamed)"} · joined {b.createdAt?.slice(0, 10) ?? "—"} ·{" "}
+                {b.subscriptionStatus === "active" ? "subscribed" : b.inTrial ? "in trial" : "free"}
+              </p>
+            ))}
           </Card>
         </Section>
       )}
