@@ -1,17 +1,20 @@
 // App shell (client): sticky header with the logo mark, business
-// name, member · role · trade, and the "N to sync" badge; fixed bottom
-// nav with the tabs (no Research tab — dropped in the standalone).
-// Field accounts get Jobs / Customers / Setup only: Money and Prices
-// are office-only, and their pages redirect field logins to Jobs.
-// Every navigation starts the new page at the top.
+// name, member · role · trade, the "N to sync" badge, and a hamburger
+// menu holding every destination (Rob, Dec 20, 2026: bottom nav moved
+// into the menu; Billing was too hard to find buried in Setup).
+// Field accounts get Jobs / Customers / Setup only: Money, Prices and
+// Billing are office-only. Platform Admin shows for platform admins
+// only. Inside /admin the business menu is hidden (admin has its own
+// shell and exit). Every navigation starts the new page at the top.
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { OutboxProvider, useOutbox } from "@/components/outbox-context";
 import { CCMark } from "@/components/ui";
 import { scrollPageToTop } from "@/lib/helpers";
+import { signOut } from "@/lib/actions/auth";
 import type { Role } from "@/lib/types";
 import type { WorkspaceFeatures } from "@/lib/features";
 
@@ -35,6 +38,7 @@ function ShellInner({
   accountName,
   role,
   features,
+  isPlatformAdmin,
   children,
 }: {
   businessName: string;
@@ -42,12 +46,15 @@ function ShellInner({
   accountName: string;
   role: Role;
   features?: WorkspaceFeatures;
+  isPlatformAdmin?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { pendingCount } = useOutbox();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   // Every navigation — switching tabs, opening a job, going back —
   // starts the new page at the top: scroll on the change, again after
@@ -94,28 +101,57 @@ function ShellInner({
               {pendingCount} to sync
             </button>
           )}
+          {pathname !== "/admin" && (
+            <button
+              type="button"
+              className="cc-menu-btn"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? "✕" : "☰"}
+            </button>
+          )}
         </div>
+        {menuOpen && pathname !== "/admin" && (
+          <nav aria-label="Main menu" className="cc-menu">
+            {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
+              <Link
+                key={t.href}
+                href={t.href}
+                aria-current={t.match(pathname) ? "page" : undefined}
+                className="cc-menu-item"
+                onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
+              >
+                {t.label}
+              </Link>
+            ))}
+            {role === "office" && (
+              <a href="/setup#billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+                Billing / Subscription
+              </a>
+            )}
+            <a href="/help" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              Help
+            </a>
+            {isPlatformAdmin && (
+              <a href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+                Platform Admin
+              </a>
+            )}
+            <button
+              type="button"
+              className="cc-menu-item"
+              onClick={() => { setMenuOpen(false); void signOut(); }}
+            >
+              Sign out
+            </button>
+          </nav>
+        )}
       </header>
 
       <main className="cc-main">{children}</main>
 
-      {pathname !== "/admin" && (
-      <nav aria-label="Main" className="cc-nav">
-        <div className="cc-nav-inner">
-          {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
-            <Link
-              key={t.href}
-              href={t.href}
-              aria-current={t.match(pathname) ? "page" : undefined}
-              className="cc-nav-btn"
-              onClick={() => scrollPageToTop(rootRef.current)}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
-      </nav>
-      )}
     </div>
   );
 }
@@ -126,6 +162,7 @@ export function AppShell(props: {
   accountName: string;
   role: Role;
   features?: WorkspaceFeatures;
+  isPlatformAdmin?: boolean;
   children: ReactNode;
 }) {
   return (

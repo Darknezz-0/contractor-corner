@@ -18,6 +18,21 @@ const DEFAULT_ADMINS = [
   "robmayberry2020@gmail.com",
 ];
 
+/** True when the signed-in email is on the platform admin list. */
+export async function isPlatformAdmin(): Promise<boolean> {
+  try {
+    const { userEmail } = await getAuthAccount();
+    const allow = (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const admins = allow.length > 0 ? allow : DEFAULT_ADMINS;
+    return Boolean(userEmail && admins.includes(userEmail.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
 async function requireAdmin(): Promise<string> {
   const { userEmail } = await getAuthAccount();
   const allow = (process.env.ADMIN_EMAILS ?? "")

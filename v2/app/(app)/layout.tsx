@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/actions/session";
 import { getState } from "@/lib/actions/state";
 import { AppShell } from "@/components/shell";
+import { isPlatformAdmin } from "@/lib/actions/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!session || session.stage === "no_account") redirect("/sign-in");
   if (session.stage === "no_business") redirect("/onboarding");
   const state = await getState().catch(() => null);
+  const platformAdmin = await isPlatformAdmin().catch(() => false);
   return (
     <AppShell
       businessName={state?.businessName ?? session.businessName}
@@ -24,6 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       accountName={state?.accountName ?? session.accountName}
       role={state?.role ?? session.role ?? "office"}
       features={state?.features}
+      isPlatformAdmin={platformAdmin}
     >
       {children}
     </AppShell>

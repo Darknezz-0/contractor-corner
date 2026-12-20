@@ -132,8 +132,18 @@ export function SetupView() {
       document.getElementById(`setup-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
   };
-  // Deep links (#sync, #sync-conflicts) open Data & sync, then scroll.
+  // Deep links (#sync, #sync-conflicts, #billing, #help) open the
+  // matching group, then scroll to it.
   useEffect(() => {
+    if (typeof window !== "undefined" && (window.location.hash === "#billing" || window.location.hash === "#help")) {
+      const id = window.location.hash.slice(1);
+      setOpen((o) => ({ ...o, [id]: true }));
+      const t = setTimeout(
+        () => document.getElementById(`setup-${id}`)?.scrollIntoView({ block: "start" }),
+        150,
+      );
+      return () => clearTimeout(t);
+    }
     if (typeof window !== "undefined" && window.location.hash.startsWith("#sync")) {
       setOpen((o) => ({ ...o, data: true }));
       const t = setTimeout(
