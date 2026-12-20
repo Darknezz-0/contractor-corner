@@ -431,15 +431,6 @@ export function SetupView() {
         <HelpSection isOffice={isOffice} businessName={state?.businessName ?? ""} accountEmail={state?.accountEmail ?? ""} />
       </SetupGroup>
 
-      <Section title="Platform admin">
-        <Card>
-          <p className="text-sm" style={{ margin: 0 }}>
-            <a href="/admin">Open Platform Admin</a> — member counts, businesses,
-            login help. Platform admins only.
-          </p>
-        </Card>
-      </Section>
-
       {isOffice && (
         <Section title="Download my data">
           <Card>
