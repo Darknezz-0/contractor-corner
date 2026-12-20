@@ -198,7 +198,7 @@ test("configured extraction sends a strict Responses request and parses drafts",
     };
     assert.equal(body.model, "gpt-4o-mini");
     assert.equal(body.store, false);
-    assert.equal(body.max_output_tokens, 900);
+    assert.equal(body.max_output_tokens, 1400);
     assert.equal(body.text.format.type, "json_schema");
     assert.equal(body.text.format.name, "advisor_field_note_items");
     assert.equal(body.text.format.strict, true);
@@ -230,6 +230,7 @@ test("no key uses rules-only extraction and makes no fetch call", async () => {
         qty: 2.5,
         unitPriceCents: null,
         kind: "labor",
+        origin: "note",
       },
     ]);
     assert.equal(fetchCalls, 0);
@@ -258,6 +259,7 @@ test("model HTTP error, invalid output, and refusal all fall back to rules", asy
           qty: 3,
           unitPriceCents: null,
           kind: "labor",
+          origin: "note",
         },
       ]);
     } finally {
@@ -492,6 +494,63 @@ test("at the ceiling, no model call is made and rules still run", async () => {
     const usage = db.rows("advisor_usage_monthly")[0];
     assert.equal(usage.check_runs, 50);
     assert.equal(usage.inference_calls, 7);
+  } finally {
+    restoreEnvAndFetch();
+  }
+});
+
+
+test("photo drafting sends image inputs and returns questions", async () => {
+  useTestModelEnv();
+  const bodies: string[] = [];
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(String(init?.body ?? ""));
+    return modelResponse({
+      items: [
+        { description: "Replace bathroom fan", qty: 1, unitPriceCents: 9999, kind: "labor", origin: "photo" },
+      ],
+      visibleInPhoto: ["Ceiling fan housing with cracked cover"],
+      cannotVerify: ["Duct connection above ceiling"],
+      questions: ["Is the duct vented outside"],
+    });
+  }) as typeof fetch;
+  try {
+    const result = await advisorAdapter.extractLineItems("Draft from photos.", {
+      photoUrls: ["https://example.com/a.jpg", "https://example.com/b.jpg"],
+    });
+    assert.equal(result.items[0].origin, "photo");
+    // Price not stated in note is forced to null even from photos.
+    assert.equal(result.items[0].unitPriceCents, null);
+    assert.deepEqual(result.visibleInPhoto, ["Ceiling fan housing with cracked cover"]);
+    assert.deepEqual(result.cannotVerify, ["Duct connection above ceiling"]);
+    assert.deepEqual(result.questions, ["Is the duct vented outside?"]);
+    const body = JSON.parse(bodies[0]) as { input: { content: { type: string }[] }[] };
+    assert.equal(body.input[0].content.filter((c) => c.type === "input_image").length, 2);
+  } finally {
+    restoreEnvAndFetch();
+  }
+});
+
+test("photo failure falls back to text-only draft with notice", async () => {
+  useTestModelEnv();
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls === 1) return new Response("nope", { status: 500 });
+    return modelResponse({
+      items: [{ description: "Labour", qty: 2, unitPriceCents: null, kind: "labor", origin: "note" }],
+      visibleInPhoto: [],
+      cannotVerify: [],
+      questions: [],
+    });
+  }) as typeof fetch;
+  try {
+    const result = await advisorAdapter.extractLineItems("Worked 2 hours.", {
+      photoUrls: ["https://example.com/a.jpg"],
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.items.length, 1);
+    assert.match(result.notice ?? "", /couldn't read the job photos/);
   } finally {
     restoreEnvAndFetch();
   }

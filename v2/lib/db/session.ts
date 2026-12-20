@@ -196,11 +196,10 @@ export function workspaceIsPaid(ws: WorkspaceRow): boolean {
   if (ws.is_paid === true) return true;
   const s = (ws.subscription_status ?? "").toLowerCase();
   if (s === "active" || s === "trialing") return true;
-  // Failed-payment grace (Dec 18, 2026): past_due keeps access 7 days
-  // past period end while Stripe retries, then drops to free.
+  // Failed payment (Rob, Dec 20, 2026): past_due keeps access until
+  // the paid period ends, then drops to free. No extra grace days.
   if (s === "past_due" && ws.subscription_current_period_end) {
-    const graceEnd = new Date(ws.subscription_current_period_end).getTime() + 7 * 86400000;
-    if (Date.now() < graceEnd) return true;
+    if (Date.now() < new Date(ws.subscription_current_period_end).getTime()) return true;
   }
   return workspaceInTrial(ws);
 }

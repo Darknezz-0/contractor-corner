@@ -330,7 +330,15 @@ export async function applyVoiceNote(
   jobId: number,
   transcript: string,
   memberName: string,
-): Promise<{ voiceNoteId: number; draftsCreated: number; aiNote: string | null }> {
+): Promise<{
+  voiceNoteId: number;
+  draftsCreated: number;
+  aiNote: string | null;
+  questions: string[];
+  visibleInPhoto: string[];
+  cannotVerify: string[];
+  photosUsed: number;
+}> {
   const client = await db();
   const { data: inserted, error } = await client
     .from("voice_notes")
@@ -342,6 +350,10 @@ export async function applyVoiceNote(
   await logEvent(sess, jobId, "note_added", "Field note added");
   let draftsCreated = 0;
   let aiNote: string | null = null;
+  let questions: string[] = [];
+  let visibleInPhoto: string[] = [];
+  let cannotVerify: string[] = [];
+  let photosUsed = 0;
   try {
     // Pricing source (Setup → Advisor): "book" prices drafted lines
     // from the company's active price book when the note stated no
@@ -364,7 +376,30 @@ export async function applyVoiceNote(
     } catch {
       // Defaults stand: book pricing, Advisor on.
     }
+    // Latest 4 job photos ride along as image inputs (signed URLs,
+    // minted server-side; the bucket stays private).
+    let photoUrls: string[] = [];
+    try {
+      const { data: photoRows } = await adminDb()
+        .from("photos")
+        .select("blob_key")
+        .eq("workspace_id", sess.wsId)
+        .eq("job_id", jobId)
+        .order("id", { ascending: false })
+        .limit(4);
+      for (const p of (photoRows ?? []) as { blob_key: string }[]) {
+        try {
+          photoUrls.push(await storageAdapter.getUrl(p.blob_key));
+        } catch {
+          // One unreadable photo never blocks the draft.
+        }
+      }
+    } catch {
+      photoUrls = [];
+    }
+    photosUsed = photoUrls.length;
     const extracted = await advisorAdapter.extractLineItems(transcript, {
+      photoUrls,
       beforeModelCall: async () => {
         if (advisorOff) return false;
         await takeAdvisorUse(adminDb(), sess, { inference: true });
@@ -407,6 +442,10 @@ export async function applyVoiceNote(
         bookEntries = []; // matching is best-effort; drafts still save at $0
       }
     }
+    questions = extracted.questions ?? [];
+    visibleInPhoto = extracted.visibleInPhoto ?? [];
+    cannotVerify = extracted.cannotVerify ?? [];
+    if (extracted.notice) aiNote = extracted.notice;
     for (const item of extracted.items) {
       const matched =
         item.unitPriceCents == null && bookEntries.length > 0
@@ -415,7 +454,10 @@ export async function applyVoiceNote(
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,
         job_id: jobId,
-        description: item.description,
+        description:
+          item.origin === "photo" || item.origin === "both"
+            ? `${item.description} (from photo — unverified)`
+            : item.description,
         qty: item.qty,
         unit_price_cents: item.unitPriceCents ?? matched?.unitPriceCents ?? 0,
         kind: item.kind,
@@ -426,14 +468,39 @@ export async function applyVoiceNote(
       if (itemErr) throw itemErr;
       draftsCreated++;
     }
-    if (draftsCreated === 0) {
-      aiNote = "Saved the note, but no billable items were found in it.";
+    if (draftsCreated === 0 && !aiNote) {
+      aiNote =
+        photosUsed > 0
+          ? "Saved the note, but no billable items were found in the note or photos."
+          : "Saved the note, but no billable items were found in it.";
+    }
+    if (questions.length > 0) {
+      // Persist questions in job history so the office sees them later,
+      // not only in the drafting response.
+      try {
+        await logEvent(
+          sess,
+          jobId,
+          "note_added",
+          `Advisor questions: ${questions.join(" | ")}`,
+        );
+      } catch {
+        // Best-effort; drafts already saved.
+      }
     }
   } catch {
     aiNote =
       "Saved the note. The draft line items couldn't be created this time — the note itself is kept on the job.";
   }
-  return { voiceNoteId: noteRow.id, draftsCreated, aiNote };
+  return {
+    voiceNoteId: noteRow.id,
+    draftsCreated,
+    aiNote,
+    questions,
+    visibleInPhoto,
+    cannotVerify,
+    photosUsed,
+  };
 }
 
 export async function applyCost(

@@ -78,10 +78,14 @@ export const extractedItemsSchema = z
               .max(100_000_000)
               .nullable(),
             kind: z.enum(["labor", "material", "other"]),
+            origin: z.enum(["note", "photo", "both"]).default("note"),
           })
           .strict(),
       )
       .max(MAX_EXTRACTED_ITEMS),
+    visibleInPhoto: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
+    cannotVerify: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
+    questions: z.array(z.string().trim().min(1).max(200)).max(3).default([]),
   })
   .strict();
 
@@ -128,8 +132,11 @@ export interface EstimateFeedbackInput {
 const extractionJsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["items"],
+  required: ["items", "visibleInPhoto", "cannotVerify", "questions"],
   properties: {
+    visibleInPhoto: { type: "array", maxItems: 6, items: { type: "string", maxLength: 200 } },
+    cannotVerify: { type: "array", maxItems: 6, items: { type: "string", maxLength: 200 } },
+    questions: { type: "array", maxItems: 3, items: { type: "string", maxLength: 200 } },
     items: {
       type: "array",
       maxItems: MAX_EXTRACTED_ITEMS,
@@ -245,7 +252,7 @@ export function statedMoneyCents(transcript: string): Set<number> {
 }
 
 export function sanitizeExtractedItems(
-  value: ExtractedItems,
+  value: z.input<typeof extractedItemsSchema>,
   transcript: string,
 ): ExtractedItems {
   const stated = statedMoneyCents(transcript);
@@ -270,9 +277,21 @@ export function sanitizeExtractedItems(
     ].join("|");
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ description, qty, unitPriceCents, kind: item.kind });
+    items.push({ description, qty, unitPriceCents, kind: item.kind, origin: item.origin ?? "note" });
   }
-  return { items };
+  const cleanList = (list: string[] | undefined, max: number) =>
+    (list ?? [])
+      .map((t) => advisorWording(cleanText(t, 200)))
+      .filter((t) => t && !MONEY_CLAIM.test(t))
+      .slice(0, max);
+  return {
+    items,
+    visibleInPhoto: cleanList(value.visibleInPhoto, 6),
+    cannotVerify: cleanList(value.cannotVerify, 6),
+    questions: cleanList(value.questions, 3).map((q) =>
+      q.endsWith("?") ? q : `${q.replace(/[.\s]+$/, "")}?`,
+    ),
+  };
 }
 
 const MONEY_CLAIM =
@@ -377,6 +396,7 @@ async function callStructured<T>(args: {
   zodSchema: z.ZodType<T>;
   maxOutputTokens: number;
   deps?: AdvisorModelDeps;
+  imageUrls?: string[];
 }): Promise<T | null> {
   const env = args.deps?.env ?? process.env;
   const apiKey = env.OPENAI_API_KEY?.trim();
@@ -407,6 +427,10 @@ async function callStructured<T>(args: {
                 type: "input_text",
                 text: JSON.stringify(args.input),
               },
+              ...(args.imageUrls ?? []).slice(0, 4).map((url) => ({
+                type: "input_image",
+                image_url: url,
+              })),
             ],
           },
         ],
@@ -443,6 +467,7 @@ async function callStructured<T>(args: {
 export async function extractLineItemsWithModel(
   transcript: string,
   deps?: AdvisorModelDeps,
+  imageUrls: string[] = [],
 ): Promise<ExtractedItems | null> {
   const boundedTranscript = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
   if (!boundedTranscript.trim()) return null;
@@ -458,13 +483,17 @@ export async function extractLineItemsWithModel(
       "If only a total is stated for multiple units or hours, use null for unitPriceCents.",
       "Hours worked are one labor item with qty equal to the stated hours and unitPriceCents null unless an exact hourly rate is stated.",
       "Descriptions must be short and factual. Drafts always require office approval.",
+      imageUrls.length > 0
+        ? "Job photos are attached. Draft line items for work the photos and note together support. Mark origin photo when an item comes only from a photo, both when note and photo support it, note when only the note states it. Separate what is visibleInPhoto from what you cannotVerify (hidden damage, exact measurements, brand/model, anything behind walls or under surfaces). Never assume unverifiable facts: put up to 3 short follow-up questions in questions instead. Quantities from photos are rough counts only when clearly countable; otherwise qty 1 and ask. Prices still come only from the note text, never from photos."
+        : "No photos are attached: origin is note for every item, visibleInPhoto and cannotVerify are empty, questions may hold up to 3 short follow-ups for missing scope details.",
       "Call the feature Advisor and never use the word AI in output.",
     ].join(" "),
-    input: { fieldNote: boundedTranscript },
+    input: { fieldNote: boundedTranscript, photoCount: Math.min(imageUrls.length, 4) },
+    imageUrls,
     schemaName: "advisor_field_note_items",
     jsonSchema: extractionJsonSchema,
     zodSchema: extractedItemsSchema,
-    maxOutputTokens: 900,
+    maxOutputTokens: 1400,
     deps,
   });
 

@@ -35,13 +35,15 @@ export interface AdvisorProvider {
   extractLineItems(
     transcript: string,
     options?: {
+      /** Signed photo URLs (max 4) sent as image inputs with the note. */
+      photoUrls?: string[];
       /**
        * Reserves one monthly Advisor use immediately before a model call.
        * Return false (or throw) to skip the model and use rules only.
        */
       beforeModelCall?: () => Promise<boolean>;
     },
-  ): Promise<ExtractedItems>;
+  ): Promise<AdvisorExtraction>;
 }
 
 function extractHoursOnly(transcript: string): ExtractedItems["items"] {
@@ -55,13 +57,16 @@ function extractHoursOnly(transcript: string): ExtractedItems["items"] {
       qty: hours,
       unitPriceCents: null,
       kind: "labor" as const,
+      origin: "note" as const,
     },
   ];
 }
 
-function rulesOnlyExtraction(transcript: string): ExtractedItems {
+export type AdvisorExtraction = ExtractedItems & { notice?: string | null };
+
+function rulesOnlyExtraction(transcript: string): AdvisorExtraction {
   // Deterministic rules only. No model call, no network call, no cost.
-  return { items: extractHoursOnly(transcript) };
+  return { items: extractHoursOnly(transcript), visibleInPhoto: [], cannotVerify: [], questions: [] };
 }
 
 export const advisorAdapter: AdvisorProvider = {
@@ -89,7 +94,23 @@ export const advisorAdapter: AdvisorProvider = {
       }
     }
 
-    const extracted = await extractLineItemsWithModel(transcript);
-    return extracted ?? rulesOnlyExtraction(transcript);
+    const photoUrls = (options?.photoUrls ?? []).slice(0, 4);
+    const extracted = await extractLineItemsWithModel(transcript, undefined, photoUrls);
+    if (extracted) return extracted;
+    if (photoUrls.length > 0) {
+      // Photo input failed: fall back to a text-only draft, never crash.
+      const textOnly = await extractLineItemsWithModel(transcript);
+      if (textOnly) {
+        return {
+          ...textOnly,
+          notice: "Advisor couldn't read the job photos this time, so this draft came from the note only.",
+        };
+      }
+      return {
+        ...rulesOnlyExtraction(transcript),
+        notice: "Advisor couldn't read the job photos this time, so this draft came from the note only.",
+      };
+    }
+    return rulesOnlyExtraction(transcript);
   },
 };

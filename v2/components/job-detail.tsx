@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { getJob, archiveJob, changeJobStatus, deleteJob, restoreJob, saveJob } from "@/lib/actions/jobs";
 import {
   addLineItemFromPriceBook,
+  addVoiceNote,
   deleteCost,
   deleteLineItem,
   deletePhoto,
@@ -367,25 +368,66 @@ function QuoteSection({
   const [captureBusy, setCaptureBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const captureFileRef = useRef<HTMLInputElement>(null);
+  const [advisorQuestions, setAdvisorQuestions] = useState<string[]>([]);
+  const [advisorAnswers, setAdvisorAnswers] = useState<string[]>([]);
+  const [visibleInPhoto, setVisibleInPhoto] = useState<string[]>([]);
+  const [cannotVerify, setCannotVerify] = useState<string[]>([]);
 
   // Capture-first: talk/type the scope (dimensions, materials, hours),
   // snap photos, one tap drafts the items for office review.
-  const draftFromCapture = async () => {
-    if (!captureText.trim()) {
-      setError("Talk or type the work first — what, how big, what materials, how long.");
+  const draftFromCapture = async (extraAnswers?: string) => {
+    const hasPhotos = data.photos.length > 0;
+    if (!captureText.trim() && !hasPhotos && !extraAnswers) {
+      setError("Talk or type the work first, or add photos — what, how big, what materials, how long.");
       return;
     }
+    const transcript = [
+      captureText.trim() || "Draft the estimate from the job photos.",
+      extraAnswers ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n");
     setCaptureBusy(true);
     setError(null);
-    await capture("voice_note", { jobId, transcript: captureText.trim(), memberName });
-    setCaptureText("");
-    captureTextRef.current = "";
-    setReadyToDraft(false);
-    setNotice(
-      "Drafting your estimate items — they land below as drafts for the office to check and price. Nothing goes to the customer until the office approves.",
-    );
-    setCaptureBusy(false);
-    onChange();
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine) {
+        // Direct call so Advisor questions come straight back to this
+        // screen. Photos already on the job (latest 4) ride along.
+        const r = await addVoiceNote({ jobId, transcript, memberName });
+        setAdvisorQuestions(r.questions ?? []);
+        setAdvisorAnswers((r.questions ?? []).map(() => ""));
+        setVisibleInPhoto(r.visibleInPhoto ?? []);
+        setCannotVerify(r.cannotVerify ?? []);
+        setNotice(
+          r.aiNote ??
+            `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — office checks and prices them below. Photo lines are marked unverified.`,
+        );
+      } else {
+        await capture("voice_note", { jobId, transcript, memberName });
+        setNotice(
+          "Saved offline — the draft (with job photos) is created when this syncs. Advisor questions land in the job history.",
+        );
+      }
+      setCaptureText("");
+      captureTextRef.current = "";
+      setReadyToDraft(false);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setCaptureBusy(false);
+      onChange();
+    }
+  };
+
+  const redraftWithAnswers = async () => {
+    const pairs = advisorQuestions
+      .map((q, i) => (advisorAnswers[i]?.trim() ? `Q: ${q} A: ${advisorAnswers[i].trim()}` : ""))
+      .filter(Boolean);
+    if (pairs.length === 0) {
+      setError("Answer at least one Advisor question, then re-draft.");
+      return;
+    }
+    await draftFromCapture(`Answers to Advisor questions:\n${pairs.join("\n")}`);
   };
 
   const capturePhotos = async (files: FileList | null) => {
@@ -461,9 +503,10 @@ function QuoteSection({
       <Card className="card-accent-border">
         <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
         <p className="mt-1 text-sm muted">
-          Tap the mic and walk the job out loud: what needs doing, sizes,
-          materials, and roughly how long. Add photos, then one tap drafts the estimate
-          items. The office checks and prices them — you don&apos;t type line items.
+          Add photos of the work, tap the mic and walk the job out loud: what needs
+          doing, sizes, materials, roughly how long. One tap drafts the estimate items
+          from the photos and your words, and Advisor asks a couple of questions about
+          anything it can&apos;t verify. The office checks and prices them.
         </p>
         <label className="label" htmlFor="estimate-capture-note">
           The work, in your words
@@ -515,6 +558,38 @@ function QuoteSection({
           unpriced is flagged for the office below.
         </p>
       </Card>
+      {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0) && (
+        <Card className="card-accent-border">
+          <p className="section-title" style={{ fontSize: "1rem" }}>Advisor photo check</p>
+          {visibleInPhoto.length > 0 && (
+            <p className="text-sm"><strong>Visible in photo:</strong> {visibleInPhoto.join("; ")}</p>
+          )}
+          {cannotVerify.length > 0 && (
+            <p className="text-sm"><strong>Can&apos;t verify from photos:</strong> {cannotVerify.join("; ")}</p>
+          )}
+          {advisorQuestions.map((q, i) => (
+            <div key={i} className="mt-2">
+              <label className="label" htmlFor={`advisor-q-${i}`}>{q}</label>
+              <input
+                id={`advisor-q-${i}`}
+                className="input"
+                value={advisorAnswers[i] ?? ""}
+                onChange={(e) =>
+                  setAdvisorAnswers((prev) => prev.map((a, j) => (j === i ? e.target.value : a)))
+                }
+                placeholder="Your answer"
+              />
+            </div>
+          ))}
+          {advisorQuestions.length > 0 && (
+            <div className="mt-2">
+              <PrimaryBtn ariaLabel="Re-draft estimate with answers" disabled={captureBusy} onClick={() => void redraftWithAnswers()}>
+                {captureBusy ? "Drafting…" : "Re-draft with answers"}
+              </PrimaryBtn>
+            </div>
+          )}
+        </Card>
+      )}
       {drafts.length > 0 && (
         <div className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
           <p className="section-title" style={{ fontSize: "1rem" }}>Draft items — office review</p>
@@ -725,7 +800,8 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
     <li style={{ borderRadius: "var(--radius)", background: "var(--surface2)", padding: "0.625rem" }}>
       <p className="text-sm" style={{ fontWeight: 500, margin: 0 }}>
         {item.description}{" "}
-        {role === "office" && item.unitPriceCents === 0 && <span className="tag">Needs a price</span>}
+        {role === "office" && item.unitPriceCents === 0 && <span className="tag">Needs a price</span>}{" "}
+        {item.description.includes("(from photo") && <span className="tag">From photo — unverified</span>}
       </p>
       <p className="text-xs muted" style={{ textTransform: "capitalize", margin: 0 }}>
         {item.kind} ·{" "}
