@@ -6,7 +6,7 @@ Getting started
 - Office sees everything: jobs, estimates, invoices, money. Field sees only their own jobs, photos and notes — never money.
 
 Free plan and trial
-- Free: 4 jobs a month. Paid: $99/month or $75/month billed annually, unlimited field seats.
+- Free: 4 jobs a month. Paid: $49.99/month or $499/year billed annually, unlimited field seats.
 - The 2-month free trial is optional, no card needed. When it ends you return to the free plan automatically — no charge, your records stay saved.
 
 Estimates with Advisor

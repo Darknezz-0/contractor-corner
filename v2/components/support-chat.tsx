@@ -42,7 +42,7 @@ const TOPICS: Topic[] = [
     label: "Pricing",
     keywords: ["price", "pricing", "cost", "99", "75", "900", "how much", "plan"],
     answer:
-      "Paid plan: $99 a month month-to-month, or $75 a month billed annually ($900 a year). Unlimited field seats either way, and the job limit lifts. We only ask for a card when you choose to pay; billing is automatic from then on.",
+      "Paid plan: $49.99 a month month-to-month, or $499 billed annually. Unlimited field seats either way, and the job limit lifts. We only ask for a card when you choose to pay; billing is automatic from then on.",
   },
   {
     id: "roles",

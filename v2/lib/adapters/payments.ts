@@ -4,7 +4,7 @@
 //
 // Customer card payments through Stripe are STAGE 4 and out of scope
 // here — do not build a PaymentIntent flow in this adapter. The Stripe
-// wiring in lib/stripe/ is the CONTRACTOR's own $99/mo (or $75/mo billed annually) subscription
+// wiring in lib/stripe/ is the CONTRACTOR's own $49.99/mo (or $499/yr billed annually) subscription
 // only (a different surface), not customer payments. `provider_ref` stays
 // null and `provider` stays "manual" on every payment row until Stage 4.
 

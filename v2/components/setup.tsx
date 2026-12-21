@@ -865,13 +865,13 @@ function BillingSection() {
       {b.inTrial && (b.trialDaysLeft ?? 99) <= 14 && (
         <p className="mt-1 text-xs" role="status">
           Your free two months end {b.trialEndsAt?.slice(0, 10)}. Add a card below to keep
-          the full plan at $99/mo — or stay on the free plan (4 jobs a month). Nothing is
+          the full plan at $49.99/mo — or stay on the free plan (4 jobs a month). Nothing is
           charged until you choose to pay.
         </p>
       )}
       <p className="mt-1 text-xs muted">
         First two months free, no card required to start. After that the paid plan is
-        $99 a month month-to-month, or $75 a month billed annually ($900 a year), and
+        $49.99 a month month-to-month, or $499 billed annually, and
         lifts the job limit — or stay on the free plan. We only ask for a card when you
         choose to pay, and billing is automatic from then on. Cancelling ends access at
         the period end; your data stays readable and exportable.
@@ -888,10 +888,10 @@ function BillingSection() {
         {!b.hasSubscription ? (
           <>
             <PrimaryBtn ariaLabel="Start monthly subscription" disabled={busy || !b.plans.monthly} onClick={() => void go(() => startSubscriptionCheckout({ plan: "monthly" }))}>
-              {busy ? "Opening…" : "Monthly — $99/mo"}
+              {busy ? "Opening…" : "Monthly — $49.99/mo"}
             </PrimaryBtn>
             <PrimaryBtn ariaLabel="Start annual subscription" disabled={busy || !b.plans.annual} onClick={() => void go(() => startSubscriptionCheckout({ plan: "annual" }))}>
-              {busy ? "Opening…" : "Annual — $900/yr ($75/mo)"}
+              {busy ? "Opening…" : "Annual — $499/yr"}
             </PrimaryBtn>
           </>
         ) : (

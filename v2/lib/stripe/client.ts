@@ -9,7 +9,7 @@
 //   Stripe env vars set.
 // - Customer card payments (BTYH's customers paying BTYH) are STAGE 4
 //   and are NOT built here. This client serves the contractor's own
-//   $99/mo (or $75/mo billed annually) subscription only: Checkout + billing portal + webhook.
+//   $49.99/mo (or $499/yr billed annually) subscription only: Checkout + billing portal + webhook.
 
 import Stripe from "stripe";
 
@@ -52,7 +52,7 @@ export function stripePublishableKey(): string {
 
 export type BillingPlan = "monthly" | "annual";
 
-/** Test price id for a plan: $99/mo monthly, $900/yr annual ($75/mo). */
+/** Test price id for a plan: $49.99/mo monthly, $499/yr annual. */
 export function stripePriceId(plan: BillingPlan = "monthly"): string {
   const id =
     plan === "annual"

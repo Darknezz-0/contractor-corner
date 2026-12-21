@@ -40,7 +40,7 @@ export async function getBillingStatus() {
 const checkoutRequest = z.object({ plan: z.enum(["monthly", "annual"]).default("monthly") });
 
 /**
- * Starts a Stripe Checkout session for the $99/mo (or $75/mo billed annually) test price.
+ * Starts a Stripe Checkout session for the $49.99/mo (or $499/yr billed annually) test price.
  * Returns the hosted Checkout URL — the frontend redirects there.
  * Office + owner only.
  */

@@ -1,6 +1,6 @@
 // Subscription bookkeeping for the contractor's own plan.
 //
-// The plan: "FieldNDesk", one recurring test price of $99/mo (or $75/mo billed annually)
+// The plan: "FieldNDesk", one recurring test price of $49.99/mo (or $499/yr billed annually)
 // (the BTYH plan figure — Rob's plan, NOT a price Cherylene agreed to;
 // HandOff benchmark $200/mo). The test product/price is created once
 // via the connected Stripe connector in TEST mode; its price id lives
@@ -131,7 +131,7 @@ export async function applySubscriptionDeleted(sub: Stripe.Subscription): Promis
 }
 
 /**
- * Create a Checkout session for the $99/mo (or $75/mo billed annually) test price. Creates the
+ * Create a Checkout session for the $49.99/mo (or $499/yr billed annually) test price. Creates the
  * Stripe customer on first use and stores the id on the workspace
  * (the subscription itself is recorded by the webhook, not here).
  */
@@ -142,6 +142,21 @@ export async function createCheckoutSession(args: {
   plan?: BillingPlan;
 }): Promise<{ url: string | null; sessionId: string }> {
   const stripe = getStripeClient();
+  // Price guard (Dec 21, 2026 repricing): never open checkout on a stale
+  // Stripe price. Monthly must be $49.99, annual $499 — if the configured
+  // test price still carries the old $99/$900 amount, refuse.
+  const plan = args.plan ?? "monthly";
+  const price = await stripe.prices.retrieve(stripePriceId(plan));
+  const expectedCents = plan === "annual" ? 49900 : 4999;
+  const expectedInterval = plan === "annual" ? "year" : "month";
+  if (
+    price.unit_amount !== expectedCents ||
+    price.recurring?.interval !== expectedInterval
+  ) {
+    throw new Error(
+      "Billing price is being updated — checkout is paused until the new price is configured. No charge was made.",
+    );
+  }
   const sub = await getWorkspaceSubscription(args.workspaceId);
   let customerId = sub.stripeCustomerId;
   if (!customerId) {
@@ -159,7 +174,7 @@ export async function createCheckoutSession(args: {
     mode: "subscription",
     client_reference_id: String(args.workspaceId),
     customer: customerId,
-    line_items: [{ price: stripePriceId(args.plan ?? "monthly"), quantity: 1 }],
+    line_items: [{ price: price.id, quantity: 1 }],
     success_url: `${appUrl()}/setup?billing=success`,
     cancel_url: `${appUrl()}/setup?billing=cancelled`,
     metadata: { workspace_id: String(args.workspaceId), plan: args.plan ?? "monthly" },

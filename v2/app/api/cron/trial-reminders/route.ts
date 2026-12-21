@@ -33,7 +33,7 @@ export async function GET(req: Request) {
         from: "FieldNDesk <support@fieldndesk.com>",
         to: [email],
         subject: `Your FieldNDesk free trial ends ${when}`,
-        text: `Hi ${ws.business_name ?? "there"},\n\nYour free 2 months of FieldNDesk ends ${when}. After that your account returns to the free plan (4 jobs a month) and your records stay saved and exportable.\n\nTo keep full access, open FieldNDesk → Setup → Billing and subscribe: $99/month or $75/month billed annually. No charge happens unless you subscribe.\n\nQuestions? Reply to this email.\n\nFieldNDesk`,
+        text: `Hi ${ws.business_name ?? "there"},\n\nYour free 2 months of FieldNDesk ends ${when}. After that your account returns to the free plan (4 jobs a month) and your records stay saved and exportable.\n\nTo keep full access, open FieldNDesk → Setup → Billing and subscribe: $49.99/month or $499/year billed annually. No charge happens unless you subscribe.\n\nQuestions? Reply to this email.\n\nFieldNDesk`,
       }),
     });
     if (res.ok) sent++;
