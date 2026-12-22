@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Script from "next/script";
 
@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   title: "FieldNDesk",
   description: "Quote-to-cash for solo contractors — estimates, invoices, payments, profit per job.",
 };
+
+export const viewport: Viewport = { themeColor: "#b85f00" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

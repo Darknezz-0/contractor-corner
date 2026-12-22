@@ -1,39 +1,35 @@
-/* FieldNDesk — dark steel / silver / red, matching the FND logo.
-   Dec 21, 2026 redesign (Muse + Zero): high-contrast charcoal steel
-   for outdoor phone readability, restrained holographic accents
-   (header slash, primary-button notch, cyan focus ring only),
-   sentence case, bigger type and tap targets. Silver carries
-   everyday chrome; red is the action color like the logo's red N.
-   Rob's rule: red text only when something is wrong or failing —
-   success is calm green, waiting is amber or neutral, never red.
-   Light theme is a deliberate later project (inline styles must
-   migrate to tokens first) — Zero's standing disagreement. */
+/* FieldNDesk — bright & clean, safety orange accent.
+   Dec 22, 2026 redesign (Rob's pick, Direction A3): soft light gray
+   background, white cards, dark slate text for sunlight readability;
+   safety orange is the action color (darkened to #b85f00 so white
+   button text passes contrast). Red is reserved for true errors and
+   danger only — success is calm green, waiting is amber or neutral.
+   Sentence case, 17px body, 52px+ tap targets kept from Dec 21. */
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap');
 
 :root {
-  color-scheme: dark;
-  --bg: #101318;
-  --surface: #191f26;
-  --surface2: #232b34;
-  --inset: #0c1015;
-  --text: #f4f6f8;
-  --dim: #c0c9d2;
-  --border: #3a4551;
-  --border-bright: #4c5865;
-  --accent: #d90429;
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface2: #eef1f5;
+  --inset: #ffffff;
+  --text: #17202a;
+  --dim: #52606d;
+  --border: #d8dee6;
+  --border-bright: #aeb9c6;
+  --accent: #b85f00;
   --accent-text: #ffffff;
-  --accent-bright: #ff5c6e;
-  --accent-deep: #8f0f1d;
-  --silver: #c9d2da;
-  --silver-bright: #eef2f5;
-  --focus: #5ed6f5;
-  /* Muted rose for losses/errors, kept paler than the accent red so
-     negative money never reads as the brand/action color. */
-  --red: #e08a7a;
+  --accent-bright: #a85600;
+  --accent-deep: #8f4a00;
+  --silver: #3d4a57;
+  --silver-bright: #17202a;
+  --focus: #a85600;
+  /* Red for losses/errors/danger only — never the brand color. */
+  --red: #b3261e;
   /* Calm green: success, saved, positive money. Amber: waiting or
      needs-attention states that are not errors. */
-  --green: #63d68f;
-  --warn: #f0bc55;
+  --green: #137333;
+  --warn: #8a6100;
   --radius: 12px;
   --font-display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
 }
@@ -43,8 +39,8 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background:
-    radial-gradient(ellipse 900px 500px at 18% -8%, rgba(75, 91, 110, 0.15), transparent 65%),
-    radial-gradient(ellipse 520px 360px at 100% 10%, rgba(217, 4, 41, 0.035), transparent 70%),
+    radial-gradient(ellipse 900px 500px at 18% -8%, rgba(224, 123, 0, 0.07), transparent 65%),
+    radial-gradient(ellipse 520px 360px at 100% 10%, rgba(224, 123, 0, 0.05), transparent 70%),
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
@@ -66,7 +62,7 @@ img { max-width: 100%; }
 
 .font-display { font-family: var(--font-display); }
 .muted { color: var(--dim); }
-.error { color: #ff7b84; }
+.error { color: #b3261e; }
 .ok-text { color: var(--green); }
 .warn-text { color: var(--warn); }
 .accent-text { color: var(--accent-bright); }
@@ -76,30 +72,29 @@ img { max-width: 100%; }
 .mt-3 { margin-top: 0.75rem; } .mt-4 { margin-top: 1rem; }
 .text-sm { font-size: 0.9375rem; } .text-xs { font-size: 0.8125rem; }
 
-/* Metallic finishes sampled from the logo artwork. Silver gradient text
-   echoes the FIELD/DESK lettering; the red gradient fills primary
-   buttons like the logo's red N. */
+/* Display finishes: slate gradient text; orange gradient fills
+   primary buttons. */
 .text-metal-silver {
-  background: linear-gradient(180deg, #ffffff 0%, #d9dadb 38%, #8f9296 55%, #e6e7e8 78%, #b9bbbe 100%);
+  background: linear-gradient(180deg, #3d4a57 0%, #17202a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .btn-metal-accent {
-  background-image: linear-gradient(180deg, #ff4653 0%, #e01e2b 45%, #b30f1f 72%, #8f0f1d 100%);
+  background-image: linear-gradient(180deg, #d97706 0%, #b85f00 55%, #9c5000 100%);
 }
 
 /* --- Layout: app shell --- */
 .cc-root { min-height: 100vh; color: var(--text); }
 .cc-header {
   position: sticky; top: 0; z-index: 20;
-  background: rgba(16, 19, 24, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
 .cc-header::after {
   content: ""; display: block; height: 2px;
-  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 55%, rgba(217, 4, 41, 0) 92%);
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 55%, rgba(184, 95, 0, 0) 92%);
 }
 .cc-header-inner {
   max-width: 48rem; margin: 0 auto;
@@ -169,11 +164,11 @@ img { max-width: 100%; }
 
 /* --- Atoms --- */
 .card {
-  background: linear-gradient(180deg, #20262e, var(--surface));
+  background: var(--surface);
   border: 1px solid var(--border);
   border-top-color: var(--border-bright);
   border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 2px 10px rgba(23, 32, 42, 0.08);
   padding: 1rem;
   margin: 0.875rem 0;
 }
@@ -197,7 +192,7 @@ img { max-width: 100%; }
 .btn-accent {
   position: relative;
   border: 1px solid var(--accent-deep);
-  background: linear-gradient(180deg, #e00a2f, #c90425);
+  background: linear-gradient(180deg, #c96a00, #a85600);
   color: var(--accent-text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 1.0625rem; font-weight: 600;
@@ -205,7 +200,7 @@ img { max-width: 100%; }
   min-height: 3.25rem;
   padding: 0.7rem 1.125rem;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(217, 4, 41, 0.28);
+  box-shadow: 0 6px 18px rgba(184, 95, 0, 0.28);
 }
 /* Shard notch signature — decorative overlay, hit area stays whole. */
 .btn-accent::after {
@@ -270,7 +265,7 @@ img { max-width: 100%; }
   color: var(--text);
   padding: 0.65rem 0.85rem;
 }
-.input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(94, 214, 245, 0.3); }
+.input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(224, 123, 0, 0.35); }
 .label { display: block; margin-bottom: 0.35rem; font-size: 0.9375rem; font-weight: 500; color: var(--dim); }
 .form-stack > * + * { margin-top: 0.75rem; }
 .form-stack > .btn-accent { display: block; width: 100%; }
@@ -295,11 +290,11 @@ img { max-width: 100%; }
 .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; flex-shrink: 0; }
 .logo-mark {
   height: 40px; width: auto; max-width: 7.5rem; object-fit: contain; flex-shrink: 0;
-  border-radius: 4px; background: #000; padding: 2px;
+  border-radius: 8px; background: #17202a; padding: 2px;
 }
 .logo-full {
   display: block; width: 100%; max-width: 100%; height: auto; object-fit: contain;
-  border-radius: var(--radius); background: #000; padding: 0.6rem 0.5rem;
+  border-radius: var(--radius); background: #17202a; padding: 0.6rem 0.5rem;
 }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -444,17 +439,17 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   display: flex; align-items: flex-start; justify-content: center;
   padding: 1rem 1rem 1.5rem;
   background:
-    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(217, 4, 41, 0.16), transparent 65%),
+    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(224, 123, 0, 0.14), transparent 65%),
     var(--bg);
 }
 .auth-card {
   width: 100%; max-width: 26rem; margin: auto 0;
-  background: linear-gradient(180deg, #20262e, var(--surface) 55%);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: 16px;
   padding: 1.25rem 1.25rem 1.4rem;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 48px rgba(23, 32, 42, 0.16);
 }
 .auth-logo {
   display: block; width: 92%; max-width: 92%; height: auto; object-fit: contain;
@@ -487,11 +482,11 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   padding: 0.7rem 0.85rem;
   color: var(--text);
 }
-.auth-input::placeholder { color: #8b96a1; }
+.auth-input::placeholder { color: #7a8794; }
 .auth-input:focus {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px rgba(94, 214, 245, 0.3);
+  box-shadow: 0 0 0 3px rgba(224, 123, 0, 0.35);
 }
 .auth-submit { width: 100%; min-height: 3.1rem; font-size: 1.1rem; margin-top: 0.15rem; }
 .auth-submit:active { filter: brightness(0.94); }
