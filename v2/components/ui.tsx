@@ -7,16 +7,16 @@ import type { CSSProperties, ReactNode } from "react";
 import { STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
 import type { JobStatus } from "@/lib/types";
 
-// Brand: the official FND logo — silver F and D, red N, roofline
-// over the top, on black. logo-mark is the FND-and-roofline crop for
-// tight spaces (header); logo-full is the complete lockup with the
-// name and tagline. Both SVGs wrap an optimized WebP (data URI) so
-// they can ship through the text-only push route.
+// Brand: Rob's gold FieldNDesk logo (Dec 24, 2026) — gold roofline
+// and N, white wordmark on black. logo-mark is the smaller render
+// for tight spaces (header); logo-full is the larger lockup. Both
+// SVGs wrap an optimized WebP (data URI) so they can ship through
+// the text-only push route.
 export function CCMark({ size = 40 }: { size?: number }) {
   return (
     <img
       src="/logo-mark.svg"
-      alt="FieldNDesk FND logo mark"
+      alt="FieldNDesk logo"
       className="logo-mark"
       style={{ height: size }}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
@@ -28,7 +28,7 @@ export function LogoFull({ className = "" }: { className?: string }) {
   return (
     <img
       src="/logo-full.svg"
-      alt="FieldNDesk — Plan, Estimate, Invoice, Grow"
+      alt="FieldNDesk"
       className={`logo-full ${className}`}
       onError={(e) => { e.currentTarget.style.display = "none"; }}
     />

@@ -289,12 +289,12 @@ img { max-width: 100%; }
 }
 .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; flex-shrink: 0; }
 .logo-mark {
-  height: 40px; width: auto; max-width: 7.5rem; object-fit: contain; flex-shrink: 0;
-  border-radius: 8px; background: #17202a; padding: 2px;
+  height: 40px; width: auto; max-width: 9.5rem; object-fit: contain; flex-shrink: 0;
+  border-radius: 8px; background: #000; padding: 2px;
 }
 .logo-full {
   display: block; width: 100%; max-width: 100%; height: auto; object-fit: contain;
-  border-radius: var(--radius); background: #17202a; padding: 0.6rem 0.5rem;
+  border-radius: var(--radius); background: #000; padding: 0.6rem 0.5rem;
 }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
