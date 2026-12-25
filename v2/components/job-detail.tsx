@@ -1,0 +1,1992 @@
+// Job detail — one scrolling project page: next step, job value,
+// estimate, photos, field notes, costs, invoices & payments, texts,
+// history. Ported from the v2 client (App.tsx JobDetail). Field vs
+// office: field hides money detail and office-only actions; deletes
+// and draft approvals are office-only in the standalone.
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getJob, archiveJob, changeJobStatus, deleteJob, restoreJob, saveJob } from "@/lib/actions/jobs";
+import {
+  addLineItemFromPriceBook,
+  addVoiceNote,
+  deleteCost,
+  deleteLineItem,
+  deletePhoto,
+  saveLineItem,
+} from "@/lib/actions/items";
+import { createInvoice, issueEstimate, recordPayment, recordRefund, updateInvoiceStatus } from "@/lib/actions/money";
+import { getPriceBook } from "@/lib/actions/prices";
+import { deleteClientUpdate, draftClientUpdate, markUpdateSent, sendClientUpdate } from "@/lib/actions/texts";
+import { listCustomers } from "@/lib/actions/customers";
+import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
+import { Card, ErrBox, GhostBtn, PrimaryBtn, Section, StatusChip } from "@/components/ui";
+import { MicButton, appendDictated } from "@/components/dictate";
+import {
+  errText,
+  fileToResizedBase64,
+  money,
+  parseDollars,
+  STATUS_LABEL,
+  todayStr,
+} from "@/lib/helpers";
+import type { FrozenDoc, JobDetailData, JobStatus, LineItem, Role } from "@/lib/types";
+
+function nextStepHint(d: JobDetailData, role: Role): string {
+  const j = d.job;
+  if (j.archived) return "This job is archived — it's out of the working lists, but every record is kept.";
+  switch (j.status) {
+    case "lead":
+      if (role === "field") {
+        return "Talk through the work below — the office checks and prices the draft items.";
+      }
+      return d.totals.quoteCents <= 0
+        ? "Build the estimate below — add the work and the prices."
+        : "Estimate's ready. Move it to Quoted, or issue the estimate to freeze the copy you send.";
+    case "quoted":
+      return "When the customer says yes, schedule it and pick the day.";
+    case "scheduled":
+      return role === "field"
+        ? "On site? Start the job, then add photos, notes and costs as you go."
+        : "The crew starts from the button below when they're on site.";
+    case "in_progress":
+      return "Add photos, field notes and costs as the work happens. Mark it done when it's finished.";
+    case "done":
+      return role === "office"
+        ? "Work's done — create the invoice below from the estimate."
+        : "Work's done. The office sends the invoice from here.";
+    case "invoiced":
+      return role === "office"
+        ? "When the money lands, record the payment below."
+        : "Invoice is out. The office records the payment when it lands.";
+    case "paid":
+      return "All paid up — nothing left to do on this job.";
+    case "cancelled":
+      return "This job was cancelled. It can be reopened as a lead if the customer comes back.";
+  }
+}
+
+// HandOff-style project value card: the job's money story in one
+// place — what was estimated, how much of it has been invoiced, how
+// much of that has been collected, each with a progress bar, plus the
+// margin (office only).
+function JobValueCard({ data, role }: { data: JobDetailData; role: Role }) {
+  const estimated = data.totals.quoteCents;
+  const invoiced = data.invoices.reduce((s, i) => s + i.totalCents, 0);
+  const collected = data.invoices.reduce((s, i) => s + i.paidCents, 0);
+  const approvedCount = data.lineItems.filter((i) => i.status === "approved").length;
+  const pctOf = (part: number, whole: number) =>
+    whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0;
+  const margin =
+    role === "office" && estimated > 0
+      ? Math.round((data.totals.profitCents / estimated) * 100)
+      : null;
+  return (
+    <Card>
+      <p className="section-title">Job value</p>
+      <div className="mt-2">
+        <div className="row-between-center">
+          <p className="text-sm" style={{ margin: 0 }}>
+            Total estimated{" "}
+            <span className="muted">
+              · {approvedCount} approved item{approvedCount === 1 ? "" : "s"}
+            </span>
+          </p>
+          <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>{money(estimated)}</p>
+        </div>
+        <div aria-hidden className="bar">
+          <span style={{ width: `${pctOf(invoiced, estimated)}%`, background: "var(--silver)" }} />
+        </div>
+        <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
+          {estimated > 0
+            ? `${pctOf(invoiced, estimated)}% of the estimate has been invoiced so far.`
+            : "No estimate yet — build it in the Estimate section below."}
+        </p>
+      </div>
+      <div className="mt-3">
+        <div className="row-between-center">
+          <p className="text-sm" style={{ margin: 0 }}>
+            Total invoiced{" "}
+            <span className="muted">
+              · {data.invoices.length} invoice{data.invoices.length === 1 ? "" : "s"}
+            </span>
+          </p>
+          <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>{money(invoiced)}</p>
+        </div>
+        <div aria-hidden className="bar">
+          <span className="btn-metal-accent" style={{ width: `${pctOf(collected, invoiced)}%` }} />
+        </div>
+        <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
+          {invoiced > 0
+            ? `${pctOf(collected, invoiced)}% of what's invoiced has been collected.`
+            : "Nothing invoiced yet — the invoice comes after the work is done."}
+        </p>
+      </div>
+      <div className="mt-3 row-wrap text-sm" style={{ gap: "0.25rem 1rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
+        <span>
+          Collected <strong className="ok-text">{money(collected)}</strong>
+        </span>
+        {role === "office" && (
+          <>
+            <span>
+              Costs <strong>{money(data.totals.costCents)}</strong>
+            </span>
+            <span>
+              Profit <strong className={data.totals.profitCents >= 0 ? "ok-text" : "error"}>{money(data.totals.profitCents)}</strong>
+            </span>
+            {margin !== null && (
+              <span>
+                Margin <strong>{margin}%</strong>
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+export function JobDetail({
+  jobId,
+  role,
+  memberName,
+}: {
+  jobId: number;
+  role: Role;
+  memberName: string;
+}) {
+  const router = useRouter();
+  const { capture } = useOutbox();
+  const detail = useLoad(() => getJob({ jobId }));
+  const [error, setError] = useState<string | null>(null);
+
+  // Honor ?section=estimate (job-card Estimate button) and #jobsec-*
+  // anchors on load: land on that section, and for the estimate put
+  // the cursor in the capture box so dictation starts immediately.
+  useEffect(() => {
+    if (!detail.data) return;
+    const params = new URLSearchParams(window.location.search);
+    const section = params.get("section") ?? window.location.hash.replace("#jobsec-", "");
+    if (!section) return;
+    const t = setTimeout(() => {
+      document
+        .getElementById(`jobsec-${section}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (section === "estimate") {
+        document.getElementById("estimate-capture-note")?.focus({ preventScroll: true });
+      }
+      if (section === "notes") {
+        document.getElementById("voice-note")?.focus({ preventScroll: true });
+      }
+    }, 150);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.data?.job.id]);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  const onBack = () => router.push("/jobs");
+
+  const moveStatus = async (next: JobStatus) => {
+    setStatusBusy(true);
+    setError(null);
+    try {
+      await changeJobStatus({ jobId, status: next });
+      void detail.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  if (detail.loading) return <p className="center muted" style={{ padding: "2.5rem 0" }}>Loading job…</p>;
+  if (detail.error || !detail.data) {
+    return (
+      <div className="center" style={{ padding: "2.5rem 0" }}>
+        <p className="error">This job didn&apos;t load.</p>
+        <div className="mt-3 row-wrap" style={{ justifyContent: "center" }}>
+          <GhostBtn onClick={() => void detail.reload()}>Try again</GhostBtn>
+          <GhostBtn onClick={onBack}>Back to jobs</GhostBtn>
+        </div>
+      </div>
+    );
+  }
+
+  const d = detail.data;
+  const j = d.job;
+
+  // HandOff-style project rail: the job page is one long scroll, so a
+  // sticky jump nav under the header takes you straight to a section.
+  const jumpSections: { id: string; label: string }[] = [
+    { id: "estimate", label: "Estimate" },
+    { id: "photos", label: "Photos" },
+    { id: "notes", label: "Field notes" },
+    { id: "costs", label: "Costs" },
+    ...(role === "office"
+      ? [
+          { id: "invoices", label: "Invoices" },
+          ...(d.features.customerTexts ? [{ id: "texts", label: "Texts" }] : []),
+        ]
+      : []),
+    { id: "history", label: "History" },
+  ];
+  const jumpTo = (id: string) => {
+    document.getElementById(`jobsec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <div>
+      <button type="button" onClick={onBack} aria-label="Back to jobs list" className="link-btn" style={{ marginTop: "0.75rem" }}>
+        ← All jobs
+      </button>
+      <div className="mt-1 row-between">
+        <div style={{ minWidth: 0 }}>
+          <h2 className="job-title">{j.title}</h2>
+          <p className="mt-1 text-sm muted" style={{ margin: "0.25rem 0 0" }}>
+            {j.customerName}
+            {j.address ? ` · ${j.address}` : ""}
+            {d.features.scheduling && j.scheduledDate ? ` · Scheduled ${j.scheduledDate}` : ""}
+          </p>
+          {j.description && <p className="mt-1 text-sm" style={{ margin: "0.25rem 0 0" }}>{j.description}</p>}
+        </div>
+        <StatusChip status={j.status} />
+      </div>
+
+      <ErrBox error={error} />
+
+      <nav aria-label="Sections of this job" className="jump-nav">
+        <div className="row-wrap">
+          {jumpSections.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-label={`Jump to the ${s.label} section`}
+              onClick={() => jumpTo(s.id)}
+              className="jump-btn"
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Next step = status progression only. The Estimate section
+          below is the one working area (talk it through, draft items,
+          photos) and Field notes holds dictation — no second set of
+          estimate/dictate buttons up here. The jump nav above reaches
+          either section in one tap. */}
+      <Card className="card-accent-border">
+        <p className="section-title" style={{ fontSize: "1rem" }}>Next step</p>
+        <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role)}</p>
+        {!j.archived && j.allowedNext.length > 0 && (
+          <div className="mt-3 row-wrap">
+            {j.allowedNext.map((next) => (
+              <PrimaryBtn
+                key={next}
+                ariaLabel={`Move job to ${STATUS_LABEL[next]}`}
+                disabled={statusBusy}
+                onClick={() => void moveStatus(next)}
+              >
+                → {STATUS_LABEL[next]}
+              </PrimaryBtn>
+            ))}
+          </div>
+        )}
+        <p className="mt-2 text-xs muted">
+          Jobs move lead → quoted → scheduled → in progress → done → invoiced → paid. Only the
+          steps that make sense from “{STATUS_LABEL[j.status]}” are shown.
+        </p>
+      </Card>
+
+      {role === "office" && <JobValueCard data={d} role={role} />}
+
+      <div id="jobsec-estimate" className="jobsec">
+        <QuoteSection
+          jobId={jobId}
+          data={d}
+          role={role}
+          memberName={memberName}
+          capture={capture}
+          onChange={() => void detail.reload()}
+        />
+      </div>
+      <div id="jobsec-photos" className="jobsec">
+        <PhotosSection jobId={jobId} data={d} role={role} capture={capture} onChange={() => void detail.reload()} />
+      </div>
+      <div id="jobsec-notes" className="jobsec">
+        <VoiceSection jobId={jobId} data={d} memberName={memberName} capture={capture} onChange={() => void detail.reload()} />
+      </div>
+      <div id="jobsec-costs" className="jobsec">
+        <CostsSection jobId={jobId} data={d} role={role} capture={capture} onChange={() => void detail.reload()} />
+      </div>
+      {role === "office" && (
+        <div id="jobsec-invoices" className="jobsec">
+          <InvoiceSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
+        </div>
+      )}
+      {role === "office" && d.features.customerTexts && (
+        <div id="jobsec-texts" className="jobsec">
+          <ClientTextsSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
+        </div>
+      )}
+      <div id="jobsec-history" className="jobsec">
+        <HistorySection data={d} />
+      </div>
+      {role === "office" && <EditJobSection data={d} onChange={() => void detail.reload()} />}
+      {role === "office" && <JobSettingsSection jobId={jobId} data={d} onDeleted={onBack} onChange={() => void detail.reload()} />}
+    </div>
+  );
+}
+
+// --- Estimate / line items ----------------------------------------------------
+
+function QuoteSection({
+  jobId,
+  data,
+  role,
+  memberName,
+  capture,
+  onChange,
+}: {
+  jobId: number;
+  data: JobDetailData;
+  role: Role;
+  memberName: string;
+  capture: CaptureFn;
+  onChange: () => void;
+}) {
+  const priceBook = useLoad(() => getPriceBook());
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pbItemId, setPbItemId] = useState<number | "">("");
+  const [pbQty, setPbQty] = useState("1");
+  const [busy, setBusy] = useState(false);
+  const [captureText, setCaptureText] = useState("");
+  const captureTextRef = useRef("");
+  const [readyToDraft, setReadyToDraft] = useState(false);
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const captureFileRef = useRef<HTMLInputElement>(null);
+  const [advisorQuestions, setAdvisorQuestions] = useState<string[]>([]);
+  const [advisorAnswers, setAdvisorAnswers] = useState<string[]>([]);
+  const [visibleInPhoto, setVisibleInPhoto] = useState<string[]>([]);
+  const [cannotVerify, setCannotVerify] = useState<string[]>([]);
+
+  // Capture-first: talk/type the scope (dimensions, materials, hours),
+  // snap photos, one tap drafts the items for office review.
+  const draftFromCapture = async (extraAnswers?: string) => {
+    const hasPhotos = data.photos.length > 0;
+    if (!captureText.trim() && !hasPhotos && !extraAnswers) {
+      setError("Talk or type the work first, or add photos — what, how big, what materials, how long.");
+      return;
+    }
+    const transcript = [
+      captureText.trim() || "Draft the estimate from the job photos.",
+      extraAnswers ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    setCaptureBusy(true);
+    setError(null);
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine) {
+        // Direct call so Advisor questions come straight back to this
+        // screen. Photos already on the job (latest 4) ride along.
+        const r = await addVoiceNote({ jobId, transcript, memberName });
+        setAdvisorQuestions(r.questions ?? []);
+        setAdvisorAnswers((r.questions ?? []).map(() => ""));
+        setVisibleInPhoto(r.visibleInPhoto ?? []);
+        setCannotVerify(r.cannotVerify ?? []);
+        setNotice(
+          r.aiNote ??
+            `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — office checks and prices them below. Photo lines are marked unverified.`,
+        );
+      } else {
+        await capture("voice_note", { jobId, transcript, memberName });
+        setNotice(
+          "Saved offline — the draft (with job photos) is created when this syncs. Advisor questions land in the job history.",
+        );
+      }
+      setCaptureText("");
+      captureTextRef.current = "";
+      setReadyToDraft(false);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setCaptureBusy(false);
+      onChange();
+    }
+  };
+
+  const redraftWithAnswers = async () => {
+    const pairs = advisorQuestions
+      .map((q, i) => (advisorAnswers[i]?.trim() ? `Q: ${q} A: ${advisorAnswers[i].trim()}` : ""))
+      .filter(Boolean);
+    if (pairs.length === 0) {
+      setError("Answer at least one Advisor question, then re-draft.");
+      return;
+    }
+    await draftFromCapture(`Answers to Advisor questions:\n${pairs.join("\n")}`);
+  };
+
+  const capturePhotos = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const { dataBase64, mimeType } = await fileToResizedBase64(file);
+        await capture("photo", { jobId, photoKind: "site", caption: "", dataBase64, mimeType });
+      }
+      setNotice("Photos saved to this job — they sync with the estimate.");
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setPhotoBusy(false);
+      if (captureFileRef.current) captureFileRef.current.value = "";
+    }
+  };
+
+  const fromBook = async () => {
+    if (pbItemId === "") return;
+    setBusy(true);
+    setError(null);
+    try {
+      await addLineItemFromPriceBook({ jobId, priceBookItemId: Number(pbItemId), qty: Number(pbQty) || 1 });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const issue = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await issueEstimate({ jobId });
+      onChange();
+      setNotice(`${r.number} issued at ${money(r.totalCents)} — that copy is frozen. Editing the items below won't change it.`);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const draftEstimateText = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await draftClientUpdate({ jobId, kind: "estimate", message: "" });
+      setNotice("Customer text drafted — it's waiting in the Texts section below to copy or open in Messages.");
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const drafts = data.lineItems.filter((i) => i.status === "draft");
+  const approved = data.lineItems.filter((i) => i.status === "approved");
+  const bookItems = priceBook.data?.activeItems ?? [];
+  const estimates = data.documents.filter((doc) => doc.kind === "estimate");
+
+  return (
+    <Section title="Estimate">
+      <ErrBox error={error} />
+      {notice && <p className="notice" role="status" style={{ marginBottom: "0.5rem" }}>{notice}</p>}
+      <Card className="card-accent-border">
+        <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
+        <p className="mt-1 text-sm muted">
+          Add photos of the work, tap the mic and walk the job out loud: what needs
+          doing, sizes, materials, roughly how long. One tap drafts the estimate items
+          from the photos and your words, and Advisor asks a couple of questions about
+          anything it can&apos;t verify. The office checks and prices them.
+        </p>
+        <label className="label" htmlFor="estimate-capture-note">
+          The work, in your words
+        </label>
+        <textarea
+          id="estimate-capture-note"
+          className="input"
+          rows={4}
+          value={captureText}
+          onChange={(e) => {
+            setCaptureText(e.target.value);
+            captureTextRef.current = e.target.value;
+          }}
+          placeholder="Replace the bathroom fan, about two hours. Fan unit was $89, vent kit $24. Also patch the drywall around it, roughly 2 by 2 feet."
+        />
+        <div className="mt-2 row-wrap">
+          <MicButton
+            label="estimate"
+            onAppend={(chunk) => {
+              captureTextRef.current = appendDictated(captureTextRef.current, chunk);
+              setCaptureText(captureTextRef.current);
+            }}
+            onStop={({ manual }) => {
+              // No auto-draft: words land, Rob checks them, then taps.
+              if (manual && captureTextRef.current.trim()) {
+                setReadyToDraft(true);
+                setNotice("Got it — check the words above, then tap Draft estimate items.");
+              }
+            }}
+          />
+          <PrimaryBtn ariaLabel="Draft estimate items from this note" disabled={captureBusy} onClick={() => void draftFromCapture()}>
+            {captureBusy ? "Drafting…" : readyToDraft ? "👉 Draft estimate items" : "Draft estimate items"}
+          </PrimaryBtn>
+          <GhostBtn ariaLabel="Add job photos to the estimate" disabled={photoBusy} onClick={() => captureFileRef.current?.click()}>
+            {photoBusy ? "Saving photos…" : "📷 Add photos"}
+          </GhostBtn>
+          <input
+            ref={captureFileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden-input"
+            aria-label="Choose estimate photo files"
+            onChange={(e) => void capturePhotos(e.target.files)}
+          />
+        </div>
+        <p className="mt-2 text-xs muted">
+          Prices only come from what you say or the price book — never made up. Anything
+          unpriced is flagged for the office below.
+        </p>
+      </Card>
+      {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0) && (
+        <Card className="card-accent-border">
+          <p className="section-title" style={{ fontSize: "1rem" }}>Advisor photo check</p>
+          {visibleInPhoto.length > 0 && (
+            <p className="text-sm"><strong>Visible in photo:</strong> {visibleInPhoto.join("; ")}</p>
+          )}
+          {cannotVerify.length > 0 && (
+            <p className="text-sm"><strong>Can&apos;t verify from photos:</strong> {cannotVerify.join("; ")}</p>
+          )}
+          {advisorQuestions.map((q, i) => (
+            <div key={i} className="mt-2">
+              <label className="label" htmlFor={`advisor-q-${i}`}>{q}</label>
+              <input
+                id={`advisor-q-${i}`}
+                className="input"
+                value={advisorAnswers[i] ?? ""}
+                onChange={(e) =>
+                  setAdvisorAnswers((prev) => prev.map((a, j) => (j === i ? e.target.value : a)))
+                }
+                placeholder="Your answer"
+              />
+            </div>
+          ))}
+          {advisorQuestions.length > 0 && (
+            <div className="mt-2">
+              <PrimaryBtn ariaLabel="Re-draft estimate with answers" disabled={captureBusy} onClick={() => void redraftWithAnswers()}>
+                {captureBusy ? "Drafting…" : "Re-draft with answers"}
+              </PrimaryBtn>
+            </div>
+          )}
+        </Card>
+      )}
+      {drafts.length > 0 && (
+        <div className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
+          <p className="section-title" style={{ fontSize: "1rem" }}>Draft items — office review</p>
+          <p className="text-xs muted">
+            Drafted from field notes, the price book, or added by the field crew. Lines
+            flagged “needs a price” had no price stated — set or fix the price, then
+            approve. Nothing here reaches a customer until the office approves it, and
+            drafts never count toward job totals.
+          </p>
+          {role !== "office" && (
+            <p className="text-xs muted">Only the office can approve or reject drafts.</p>
+          )}
+          <ul className="list">
+            {drafts.map((i) => (
+              <DraftRow key={i.id} jobId={jobId} item={i} role={role} onDone={onChange} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {approved.length === 0 ? (
+        <p className="text-sm muted">
+          No approved items yet. Talk it through above and the Advisor drafts them, or add
+          items by hand below.
+        </p>
+      ) : (
+        <ul className="list">
+          {approved.map((i, idx) => (
+            <ApprovedRow key={i.id} jobId={jobId} item={i} index={idx} role={role} onDone={onChange} />
+          ))}
+        </ul>
+      )}
+
+      <LineItemForm jobId={jobId} role={role} onDone={onChange} />
+
+      {data.features.priceBook && bookItems.length > 0 && (
+        <Card>
+          <p className="section-title" style={{ fontSize: "1rem" }}>Add from price book</p>
+          <div className="mt-2 form-row">
+            <div style={{ minWidth: "10rem", flex: 1 }}>
+              <label className="label" htmlFor="pb-pick">Price book item</label>
+              <select
+                id="pb-pick"
+                className="input"
+                value={pbItemId}
+                onChange={(e) => setPbItemId(e.target.value === "" ? "" : Number(e.target.value))}
+              >
+                <option value="">Choose…</option>
+                {bookItems.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.description}
+                    {role === "office" ? ` — ${money(b.unitPriceCents)}/${b.unit}` : ` (per ${b.unit})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ width: "5rem" }}>
+              <label className="label" htmlFor="pb-qty">Qty</label>
+              <input id="pb-qty" className="input" inputMode="decimal" value={pbQty} onChange={(e) => setPbQty(e.target.value)} />
+            </div>
+            <PrimaryBtn ariaLabel="Add price book item to quote" disabled={pbItemId === "" || busy} onClick={() => void fromBook()}>
+              Add
+            </PrimaryBtn>
+          </div>
+          {role !== "office" && (
+            <p className="mt-2 text-xs muted">Field adds go to the office for review before they count.</p>
+          )}
+        </Card>
+      )}
+
+      {role === "office" && approved.length > 0 && (
+        <Card>
+          <p className="section-title" style={{ fontSize: "1rem" }}>Send this estimate</p>
+          <p className="mt-1 text-sm muted">
+            Issuing freezes the exact copy the customer gets — lines and prices as they are
+            right now ({money(data.totals.quoteCents)}). You can keep editing the working
+            items afterwards; the issued copy never changes.
+          </p>
+          <div className="mt-2">
+            <PrimaryBtn ariaLabel="Issue estimate — freeze a copy of these line items" disabled={busy} onClick={() => void issue()}>
+              {busy ? "Issuing…" : "Issue estimate"}
+            </PrimaryBtn>
+          </div>
+          {estimates.length > 0 && (
+            <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+              <p className="section-title" style={{ fontSize: "1rem" }}>What happens next</p>
+              <ul className="list text-sm">
+                <li>✓ Estimate issued — {estimates[0]?.number} is frozen and ready to send.</li>
+                <li>
+                  {data.updates.some((u) => u.kind === "estimate" && u.status === "sent")
+                    ? "✓ Customer text sent."
+                    : data.updates.some((u) => u.kind === "estimate")
+                      ? "Customer text is drafted below — copy it or open it in Messages to send."
+                      : "Next: text the customer that the estimate is ready."}
+                </li>
+                <li className="muted">
+                  Customer approval, signing and deposit by link aren&apos;t connected yet —
+                  for now the customer replies to the text, then move the job to Quoted →
+                  Scheduled above.
+                </li>
+                <li className="muted">
+                  No reply? The Texts section has a payment-reminder draft; automatic
+                  follow-ups need a texting service connected first.
+                </li>
+              </ul>
+              {!data.updates.some((u) => u.kind === "estimate") && (
+                <div className="mt-2">
+                  <GhostBtn ariaLabel="Draft the estimate-ready customer text" disabled={busy} onClick={() => void draftEstimateText()}>
+                    Draft customer text
+                  </GhostBtn>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {role === "office" && estimates.length > 0 && (
+        <div className="mt-3 list">
+          {estimates.map((doc) => (
+            <FrozenDocCard key={doc.id} doc={doc} />
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function FrozenDocCard({ doc }: { doc: FrozenDoc }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <div className="row-between">
+        <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+          {doc.number} · {money(doc.totalCents)}
+        </p>
+        <span className="tag">Frozen copy</span>
+      </div>
+      <p className="text-xs muted">
+        Issued by {doc.issuedByName || "the office"} ·{" "}
+        {new Date(doc.createdAt).toLocaleString()} · {doc.lines.length} line
+        {doc.lines.length === 1 ? "" : "s"}
+      </p>
+      <div className="mt-2">
+        <GhostBtn ariaLabel={`${open ? "Hide" : "See"} the lines frozen on ${doc.number}`} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide lines" : "See lines"}
+        </GhostBtn>
+      </div>
+      {open && (
+        <ul className="list" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
+          {doc.lines.map((l, i) => (
+            <li key={i} className="row-between text-sm">
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                {l.description}{" "}
+                <span className="text-xs muted">
+                  · {l.qty} × {money(l.unit_price_cents)}
+                </span>
+              </span>
+              <strong className="money-amt">{money(Math.round(l.qty * l.unit_price_cents))}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem; role: Role; onDone: () => void }) {
+  const [price, setPrice] = useState(item.unitPriceCents > 0 ? (item.unitPriceCents / 100).toFixed(2) : "");
+  const [qty, setQty] = useState(String(item.qty));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const approve = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await saveLineItem({
+        id: item.id,
+        jobId,
+        description: item.description,
+        qty: Number(qty) || 1,
+        unitPriceCents: parseDollars(price) ?? 0,
+        kind: item.kind,
+        status: "approved",
+      });
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reject = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteLineItem({ lineItemId: item.id });
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li style={{ borderRadius: "var(--radius)", background: "var(--surface2)", padding: "0.625rem" }}>
+      <p className="text-sm" style={{ fontWeight: 500, margin: 0 }}>
+        {item.description}{" "}
+        {role === "office" && item.unitPriceCents === 0 && <span className="tag">Needs a price</span>}{" "}
+        {item.description.includes("(from photo") && <span className="tag">From photo — unverified</span>}
+      </p>
+      <p className="text-xs muted" style={{ textTransform: "capitalize", margin: 0 }}>
+        {item.kind} ·{" "}
+        {item.source === "price_book"
+          ? "from the price book"
+          : item.source === "voice_draft"
+            ? "drafted from a field note"
+            : "added by the field crew"}
+        {" · "}
+        {item.qty} × {role === "office" ? money(item.unitPriceCents) : "office prices it"}
+        {role === "office" && item.unitPriceCents === 0 ? " · no price was stated — check this line" : ""}
+      </p>
+      {role === "office" ? (
+        <div className="mt-2 form-row">
+          <div style={{ width: "5rem" }}>
+            <label className="label" htmlFor={`draft-qty-${item.id}`}>Qty</label>
+            <input id={`draft-qty-${item.id}`} className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
+          </div>
+          <div style={{ width: "7rem" }}>
+            <label className="label" htmlFor={`draft-price-${item.id}`}>Price each ($)</label>
+            <input id={`draft-price-${item.id}`} className="input" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
+          </div>
+          <PrimaryBtn ariaLabel={`Approve draft item ${item.description}`} disabled={busy} onClick={() => void approve()}>
+            Approve
+          </PrimaryBtn>
+          <GhostBtn ariaLabel={`Reject draft item ${item.description}`} disabled={busy} onClick={() => void reject()}>
+            Reject
+          </GhostBtn>
+        </div>
+      ) : (
+        <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>Waiting for the office to review.</p>
+      )}
+      <ErrBox error={error} />
+    </li>
+  );
+}
+
+function ApprovedRow({ jobId, item, index, role, onDone }: { jobId: number; item: LineItem; index: number; role: Role; onDone: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const del = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteLineItem({ lineItemId: item.id });
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <li>
+        <LineItemForm
+          jobId={jobId}
+          role={role}
+          initial={item}
+          onDone={() => {
+            setEditing(false);
+            onDone();
+          }}
+        />
+      </li>
+    );
+  }
+  return (
+    <li>
+      <Card className="row-between" style={{ padding: "0.625rem 0.75rem", alignItems: "flex-start" }}>
+        <span aria-hidden className="item-num">{index + 1}</span>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <p className="text-sm" style={{ fontWeight: 500, margin: 0 }}>{item.description}</p>
+          <p className="text-xs muted" style={{ textTransform: "capitalize", margin: 0 }}>
+            {item.kind}
+            {item.source === "price_book" ? ` · price book v${item.priceBookVersion ?? "?"}` : item.source === "voice_draft" ? " · from voice note" : ""}
+            {" · "}
+            {item.qty}
+            {role === "office" ? ` × ${money(item.unitPriceCents)}` : " — approved by the office"}
+          </p>
+        </div>
+        <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
+          {role === "office" && (
+            <>
+              <p className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>
+                {money(Math.round(item.qty * item.unitPriceCents))}
+              </p>
+              <GhostBtn ariaLabel={`Edit line item ${item.description}`} onClick={() => setEditing(true)}>
+                Edit
+              </GhostBtn>
+            </>
+          )}
+          {role === "office" && (
+            <GhostBtn ariaLabel={`Remove line item ${item.description}`} disabled={busy} onClick={() => void del()}>
+              ✕
+            </GhostBtn>
+          )}
+        </div>
+      </Card>
+      <ErrBox error={error} />
+    </li>
+  );
+}
+
+function LineItemForm({
+  jobId,
+  role,
+  initial,
+  onDone,
+}: {
+  jobId: number;
+  role: Role;
+  initial?: LineItem;
+  onDone: () => void;
+}) {
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [qty, setQty] = useState(initial ? String(initial.qty) : "1");
+  const [price, setPrice] = useState(initial ? (initial.unitPriceCents / 100).toFixed(2) : "");
+  const [kind, setKind] = useState<"labor" | "material" | "other">(initial?.kind ?? "labor");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <Card>
+      <p className="section-title" style={{ fontSize: "1rem" }}>
+        {initial ? "Edit line item" : role === "office" ? "Add a line item by hand" : "Add an item by hand"}
+      </p>
+      {role !== "office" && !initial && (
+        <p className="mt-1 text-xs muted">
+          Only if talking it through missed something — hand-added items go to the office
+          for review and pricing.
+        </p>
+      )}
+      <form
+        className="mt-2 form-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!description.trim()) {
+            setError("Describe the work or material.");
+            return;
+          }
+          setBusy(true);
+          setError(null);
+          saveLineItem({
+            id: initial?.id ?? null,
+            jobId,
+            description,
+            qty: Number(qty) || 1,
+            unitPriceCents: role === "office" ? (parseDollars(price) ?? 0) : 0,
+            kind,
+            status: role === "office" ? "approved" : "draft",
+          })
+            .then(() => {
+              if (!initial) {
+                setDescription("");
+                setPrice("");
+                setQty("1");
+              }
+              onDone();
+            })
+            .catch((err) => setError(errText(err)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <div>
+          <label className="label" htmlFor={`li-desc-${initial?.id ?? "new"}`}>Description</label>
+          <input id={`li-desc-${initial?.id ?? "new"}`} className="input" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Labor — install bathroom fan (2 hrs)" />
+        </div>
+        <div className="grid-3">
+          <div>
+            <label className="label" htmlFor={`li-qty-${initial?.id ?? "new"}`}>Qty</label>
+            <input id={`li-qty-${initial?.id ?? "new"}`} className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
+          </div>
+          {role === "office" && (
+            <div>
+              <label className="label" htmlFor={`li-price-${initial?.id ?? "new"}`}>Price each ($)</label>
+              <input id={`li-price-${initial?.id ?? "new"}`} className="input" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
+            </div>
+          )}
+          <div>
+            <label className="label" htmlFor={`li-kind-${initial?.id ?? "new"}`}>Type</label>
+            <select id={`li-kind-${initial?.id ?? "new"}`} className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="labor">Labor</option>
+              <option value="material">Material</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+        <ErrBox error={error} />
+        <PrimaryBtn submit ariaLabel={initial ? "Save line item changes" : "Add line item"} disabled={busy}>
+          {busy
+            ? "Saving…"
+            : initial
+              ? "Save item"
+              : role === "office"
+                ? "Add item"
+                : "Send to office for review"}
+        </PrimaryBtn>
+      </form>
+    </Card>
+  );
+}
+
+// --- Photos -------------------------------------------------------------------
+
+function PhotosSection({
+  jobId,
+  data,
+  role,
+  capture,
+  onChange,
+}: {
+  jobId: number;
+  data: JobDetailData;
+  role: Role;
+  capture: CaptureFn;
+  onChange: () => void;
+}) {
+  const [kind, setKind] = useState<"before" | "after" | "receipt" | "site">("site");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const del = async (id: number) => {
+    setError(null);
+    try {
+      await deletePhoto({ photoId: id });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const { dataBase64, mimeType } = await fileToResizedBase64(file);
+        await capture("photo", { jobId, photoKind: kind, caption: "", dataBase64, mimeType });
+      }
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const befores = data.photos.filter((p) => p.kind === "before");
+  const afters = data.photos.filter((p) => p.kind === "after");
+  const others = data.photos.filter((p) => p.kind !== "before" && p.kind !== "after");
+
+  const grid = (list: JobDetailData["photos"]) => (
+    <div className="photo-grid">
+      {list.map((p) => (
+        <figure key={p.id} className="photo-fig">
+          <img src={p.url} alt={p.caption || `${p.kind} photo for this job`} />
+          <figcaption className="photo-cap">
+            {p.kind}
+            {role === "office" && (
+              <button type="button" aria-label={`Remove this ${p.kind} photo`} onClick={() => void del(p.id)}>
+                ✕
+              </button>
+            )}
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+
+  return (
+    <Section title="Photos">
+      {data.photos.length === 0 ? (
+        <p className="text-sm muted">
+          No photos yet. Before/after shots sell the next job — and receipt photos keep costs
+          honest.
+        </p>
+      ) : (
+        <div style={{ display: "grid", gap: "0.75rem" }}>
+          {befores.length > 0 && (
+            <div>
+              <p className="mb-1 text-sm" style={{ fontWeight: 500, color: "var(--dim)", margin: "0 0 0.25rem" }}>Before</p>
+              {grid(befores)}
+            </div>
+          )}
+          {afters.length > 0 && (
+            <div>
+              <p className="mb-1 text-sm" style={{ fontWeight: 500, color: "var(--dim)", margin: "0 0 0.25rem" }}>After</p>
+              {grid(afters)}
+            </div>
+          )}
+          {others.length > 0 && grid(others)}
+        </div>
+      )}
+      <Card>
+        <div className="form-row">
+          <div>
+            <label className="label" htmlFor="photo-kind">Photo type</label>
+            <select id="photo-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="before">Before</option>
+              <option value="after">After</option>
+              <option value="receipt">Receipt</option>
+              <option value="site">Job site</option>
+            </select>
+          </div>
+          <PrimaryBtn ariaLabel="Add photos to this job" disabled={busy} onClick={() => fileRef.current?.click()}>
+            {busy ? "Saving…" : "📷 Add photos"}
+          </PrimaryBtn>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden-input"
+            aria-label="Choose photo files"
+            onChange={(e) => void onFiles(e.target.files)}
+          />
+        </div>
+        <p className="mt-2 text-xs muted">
+          Photos save on this phone first, then sync — no signal on site is fine. Photos are
+          resized on the phone (1400px, JPEG) before they upload.
+        </p>
+        <ErrBox error={error} />
+      </Card>
+    </Section>
+  );
+}
+
+// --- Field voice notes ----------------------------------------------------------
+
+function VoiceSection({
+  jobId,
+  data,
+  memberName,
+  capture,
+  onChange,
+}: {
+  jobId: number;
+  data: JobDetailData;
+  memberName: string;
+  capture: CaptureFn;
+  onChange: () => void;
+}) {
+  const [text, setText] = useState("");
+  const textRef = useRef("");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    const transcript = textRef.current.trim();
+    if (!transcript) {
+      setError("Talk or type the note first.");
+      return;
+    }
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    await capture("voice_note", { jobId, transcript, memberName });
+    setText("");
+    textRef.current = "";
+    setNote(
+      "✓ Note saved. When it syncs, the Advisor pulls out draft line items for the office to approve — nothing is priced or sent without a human check.",
+    );
+    busyRef.current = false;
+    setBusy(false);
+    onChange();
+  };
+
+  return (
+    <Section title="Field notes">
+      <Card>
+        <label className="label" htmlFor="voice-note">
+          What happened on site? (tap the mic, talk, tap stop — it saves itself. Or type.)
+        </label>
+        <textarea
+          id="voice-note"
+          className="input"
+          rows={3}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            textRef.current = e.target.value;
+          }}
+          placeholder="Took two and a half hours. Replaced the bathroom fan, $89 at Home Depot, plus a vent kit for $24. Customer also wants the porch light looked at next visit."
+        />
+        <div className="mt-2 row-wrap">
+          <MicButton
+            label="field note"
+            onAppend={(chunk) => {
+              textRef.current = appendDictated(textRef.current, chunk);
+              setText(textRef.current);
+            }}
+            onStop={({ manual }) => {
+              // Tapping stop saves the note — no second tap to find.
+              // Empty box saves nothing.
+              if (manual && textRef.current.trim()) void save();
+            }}
+          />
+          <PrimaryBtn ariaLabel="Save voice note" disabled={busy} onClick={() => void save()}>
+            {busy ? "Saving…" : "Save note → draft items"}
+          </PrimaryBtn>
+        </div>
+        {note && <p className="notice" role="status">{note}</p>}
+        <ErrBox error={error} />
+      </Card>
+      {data.voiceNotes.length > 0 && (
+        <ul className="list">
+          {data.voiceNotes.map((n) => (
+            <li key={n.id}>
+              <Card style={{ padding: "0.5rem 0.75rem" }}>
+                <p className="text-sm" style={{ margin: 0 }}>{n.transcript}</p>
+                <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
+                  {n.memberName ? `${n.memberName} · ` : ""}
+                  {new Date(n.createdAt).toLocaleString()}
+                </p>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+// --- Costs ----------------------------------------------------------------------
+
+function CostsSection({
+  jobId,
+  data,
+  role,
+  capture,
+  onChange,
+}: {
+  jobId: number;
+  data: JobDetailData;
+  role: Role;
+  capture: CaptureFn;
+  onChange: () => void;
+}) {
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [kind, setKind] = useState<"material" | "labor" | "other">("material");
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const del = async (id: number) => {
+    setDeletingId(id);
+    setError(null);
+    try {
+      await deleteCost({ costId: id });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const add = async () => {
+    const cents = parseDollars(amount);
+    if (!description.trim()) {
+      setError("Describe the cost — e.g. “Fan unit, Home Depot”.");
+      return;
+    }
+    if (cents == null) {
+      setError("Enter the amount it cost.");
+      return;
+    }
+    setError(null);
+    await capture("cost", { jobId, description: description.trim(), amountCents: cents, kind });
+    setDescription("");
+    setAmount("");
+    setNote(
+      role === "office"
+        ? "Saved — it syncs to the shared books and counts against this job's profit."
+        : "Saved — it syncs to the office books.",
+    );
+    onChange();
+  };
+
+  return (
+    <Section title="Costs">
+      {data.costs.length === 0 ? (
+        <p className="text-sm muted">
+          {role === "office"
+            ? "No costs logged. Receipts and labor you pay out go here so profit stays honest."
+            : "No costs logged yet. Log receipts and materials here and the office books pick them up."}
+        </p>
+      ) : (
+        <ul className="list">
+          {data.costs.map((c) => (
+            <li key={c.id}>
+              <Card className="row-between-center" style={{ padding: "0.5rem 0.75rem" }}>
+                <p className="text-sm" style={{ margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                  {c.description}{" "}
+                  <span className="text-xs muted" style={{ textTransform: "capitalize" }}>· {c.kind}</span>
+                </p>
+                <div className="row-wrap" style={{ flexShrink: 0, flexWrap: "nowrap" }}>
+                  {role === "office" && (
+                    <p className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700, margin: 0 }}>{money(c.amountCents)}</p>
+                  )}
+                  {role === "office" && (
+                    <GhostBtn ariaLabel={`Remove cost ${c.description}`} disabled={deletingId === c.id} onClick={() => void del(c.id)}>
+                      ✕
+                    </GhostBtn>
+                  )}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Card>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Log a cost</p>
+        <div className="mt-2 form-stack">
+          <div>
+            <label className="label" htmlFor="cost-desc">What was it?</label>
+            <input id="cost-desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Fan unit, screws, gas…" />
+          </div>
+          <div className="grid-2-cols">
+            <div>
+              <label className="label" htmlFor="cost-amt">Amount ($)</label>
+              <input id="cost-amt" className="input" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </div>
+            <div>
+              <label className="label" htmlFor="cost-kind">Type</label>
+              <select id="cost-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                <option value="material">Material</option>
+                <option value="labor">Labor</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+          <PrimaryBtn ariaLabel="Log cost" onClick={() => void add()}>
+            Log cost
+          </PrimaryBtn>
+        </div>
+        {note && <p className="notice" role="status">{note}</p>}
+        <ErrBox error={error} />
+      </Card>
+    </Section>
+  );
+}
+
+// --- Invoices, payments & refunds -------------------------------------------------
+
+function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDetailData; onChange: () => void }) {
+  const [dueDate, setDueDate] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await createInvoice({ jobId, dueDate: dueDate || null });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setStatus = async (invoiceId: number, status: "sent" | "overdue") => {
+    setError(null);
+    try {
+      await updateInvoiceStatus({ invoiceId, status });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  return (
+    <Section title="Invoices & payments">
+      <ErrBox error={error} />
+      {data.invoices.length === 0 ? (
+        <Card>
+          <p className="text-sm muted">
+            No invoice yet. An invoice is built from the approved estimate items above (
+            {money(data.totals.quoteCents)} right now). Creating it issues it — lines frozen,
+            counted as owed right away — then mark it overdue if it goes past due.
+          </p>
+          <div className="mt-2 form-row">
+            <div>
+              <label className="label" htmlFor="inv-due">Due date (optional)</label>
+              <input id="inv-due" type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+            <PrimaryBtn ariaLabel="Create invoice from approved line items" disabled={busy || data.totals.quoteCents <= 0} onClick={() => void create()}>
+              {busy ? "Creating…" : "Create invoice"}
+            </PrimaryBtn>
+          </div>
+        </Card>
+      ) : (
+        <ul className="list">
+          {data.invoices.map((inv) => {
+            const balance = inv.totalCents - inv.paidCents;
+            // Legacy rows created before the Phase 0 fix could be "draft"
+            // with an issued date; an issued invoice is never a draft.
+            const displayStatus = inv.status === "draft" && inv.issuedDate ? "sent" : inv.status;
+            const frozen = data.documents.find((doc) => doc.kind === "invoice" && doc.invoiceId === inv.id);
+            return (
+              <li key={inv.id}>
+                <Card>
+                  <div className="row-between">
+                    <div>
+                      <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                        {inv.number} · {money(inv.totalCents)}
+                      </p>
+                      <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
+                        Paid {money(inv.paidCents)} · Balance{" "}
+                        <strong className="money-amt">{money(balance)}</strong>
+                        {inv.issuedDate && displayStatus !== "draft" ? ` · Issued ${inv.issuedDate}` : ""}
+                        {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
+                      </p>
+                    </div>
+                    <span className="tag" style={{ textTransform: "uppercase" }}>{displayStatus}</span>
+                  </div>
+                  {frozen && (
+                    <div className="mt-2">
+                      <FrozenDocCard doc={frozen} />
+                    </div>
+                  )}
+                  {inv.payments.length > 0 && (
+                    <ul className="mt-2 list" style={{ marginTop: "0.5rem" }}>
+                      {inv.payments.map((p) =>
+                        p.kind === "refund" ? (
+                          <li key={p.id} className="text-sm" style={{ color: "var(--red)" }}>
+                            Refund {money(Math.abs(p.amountCents))} · {p.method} · {p.paidDate}
+                          </li>
+                        ) : (
+                          <li key={p.id} className="text-sm muted">
+                            {money(p.amountCents)} · {p.method} · {p.paidDate}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  )}
+                  {inv.status !== "paid" && (
+                    <div className="mt-2 row-wrap">
+                      {inv.status !== "sent" && (
+                        <GhostBtn ariaLabel={`Mark invoice ${inv.number} as sent`} onClick={() => void setStatus(inv.id, "sent")}>
+                          Mark sent
+                        </GhostBtn>
+                      )}
+                      {inv.status !== "overdue" && (
+                        <GhostBtn ariaLabel={`Mark invoice ${inv.number} overdue`} onClick={() => void setStatus(inv.id, "overdue")}>
+                          Mark overdue
+                        </GhostBtn>
+                      )}
+                    </div>
+                  )}
+                  {balance > 0 && <PaymentForm invoiceId={inv.id} balance={balance} onDone={onChange} />}
+                  {inv.paidCents > 0 && (
+                    <RefundForm invoiceId={inv.id} invoiceNumber={inv.number} paidCents={inv.paidCents} onDone={onChange} />
+                  )}
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function PaymentForm({ invoiceId, balance, onDone }: { invoiceId: number; balance: number; onDone: () => void }) {
+  const [amount, setAmount] = useState((balance / 100).toFixed(2));
+  const [method, setMethod] = useState("cash");
+  const [paidDate, setPaidDate] = useState(todayStr());
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <form
+      className="mt-3"
+      style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const cents = parseDollars(amount);
+        if (cents == null || cents <= 0) {
+          setError("Enter the amount they paid.");
+          return;
+        }
+        setBusy(true);
+        setError(null);
+        recordPayment({ invoiceId, amountCents: cents, method, paidDate })
+          .then(onDone)
+          .catch((err) => setError(errText(err)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <p className="section-title" style={{ fontSize: "1rem" }}>Record a payment</p>
+      <div className="mt-2 grid-3">
+        <div>
+          <label className="label" htmlFor={`pay-amt-${invoiceId}`}>Amount ($)</label>
+          <input id={`pay-amt-${invoiceId}`} className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor={`pay-method-${invoiceId}`}>How</label>
+          <select id={`pay-method-${invoiceId}`} className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="cash">Cash</option>
+            <option value="check">Check</option>
+            <option value="card">Card</option>
+            <option value="venmo">Venmo</option>
+            <option value="zelle">Zelle</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor={`pay-date-${invoiceId}`}>Date</label>
+          <input id={`pay-date-${invoiceId}`} type="date" className="input" value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
+        </div>
+      </div>
+      <ErrBox error={error} />
+      <div className="mt-2">
+        <PrimaryBtn submit ariaLabel="Save payment" disabled={busy}>
+          {busy ? "Saving…" : "Save payment"}
+        </PrimaryBtn>
+      </div>
+      <p className="mt-1 text-xs muted">
+        Payments are recorded by hand for now — a card-payment provider can plug into this same
+        screen later.
+      </p>
+    </form>
+  );
+}
+
+function RefundForm({ invoiceId, invoiceNumber, paidCents, onDone }: { invoiceId: number; invoiceNumber: string; paidCents: number; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState((paidCents / 100).toFixed(2));
+  const [method, setMethod] = useState("cash");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+        <GhostBtn ariaLabel={`Refund money on invoice ${invoiceNumber}`} onClick={() => setOpen(true)}>
+          Refund
+        </GhostBtn>
+        <p className="mt-1 text-xs muted">
+          Giving money back? A refund is written into the books as its own line — the original
+          payment stays on record.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="mt-3"
+      style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const cents = parseDollars(amount);
+        if (cents == null || cents <= 0) {
+          setError("Enter the amount you're giving back.");
+          return;
+        }
+        if (cents > paidCents) {
+          setError(`Only ${money(paidCents)} has been paid on this invoice.`);
+          return;
+        }
+        setBusy(true);
+        setError(null);
+        recordRefund({ invoiceId, amountCents: cents, method, note })
+          .then(() => {
+            setOpen(false);
+            onDone();
+          })
+          .catch((err) => setError(errText(err)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <p className="section-title" style={{ fontSize: "1rem" }}>Refund on {invoiceNumber}</p>
+      <div className="mt-2 grid-2">
+        <div>
+          <label className="label" htmlFor={`ref-amt-${invoiceId}`}>Amount ($)</label>
+          <input id={`ref-amt-${invoiceId}`} className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor={`ref-method-${invoiceId}`}>How</label>
+          <select id={`ref-method-${invoiceId}`} className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="cash">Cash</option>
+            <option value="check">Check</option>
+            <option value="card">Card</option>
+            <option value="venmo">Venmo</option>
+            <option value="zelle">Zelle</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+      </div>
+      <div className="mt-2">
+        <label className="label" htmlFor={`ref-note-${invoiceId}`}>Why (optional)</label>
+        <input id={`ref-note-${invoiceId}`} className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Customer supplied their own materials" />
+      </div>
+      <ErrBox error={error} />
+      <div className="mt-2 row-wrap">
+        <PrimaryBtn submit ariaLabel="Save refund" disabled={busy}>
+          {busy ? "Saving…" : "Save refund"}
+        </PrimaryBtn>
+        <GhostBtn onClick={() => setOpen(false)}>Cancel</GhostBtn>
+      </div>
+    </form>
+  );
+}
+
+// --- Client texts -------------------------------------------------------------------
+
+function ClientTextsSection({ jobId, data, onChange }: { jobId: number; data: JobDetailData; onChange: () => void }) {
+  const [custom, setCustom] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const draft = async (kind: "estimate" | "en_route" | "milestone" | "payment" | "custom", message: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await draftClientUpdate({ jobId, kind, message });
+      setCustom("");
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = async (id: number) => {
+    setError(null);
+    try {
+      const r = await sendClientUpdate({ updateId: id });
+      setNotice(r.note);
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const markSent = async (id: number) => {
+    setError(null);
+    try {
+      await markUpdateSent({ updateId: id });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const del = async (id: number) => {
+    setError(null);
+    try {
+      await deleteClientUpdate({ updateId: id });
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
+  const phone = data.job.customerPhone.replace(/[^0-9+]/g, "");
+
+  const templates: { kind: "estimate" | "en_route" | "milestone" | "payment"; label: string }[] = [
+    { kind: "estimate", label: "Estimate ready" },
+    { kind: "en_route", label: "On our way" },
+    { kind: "milestone", label: "Progress update" },
+    { kind: "payment", label: "Payment reminder" },
+  ];
+
+  return (
+    <Section title="Text the customer">
+      <p className="text-sm muted">
+        Tap a template to draft the text. No texting service is connected yet, so drafts are
+        yours to send: copy one, or open it straight in your Messages app.
+      </p>
+      <div className="mt-2 row-wrap">
+        {templates.map((t) => (
+          <GhostBtn key={t.kind} ariaLabel={`Draft a ${t.label} text`} disabled={busy} onClick={() => void draft(t.kind, "")}>
+            {t.label}
+          </GhostBtn>
+        ))}
+      </div>
+      <div className="mt-2">
+        <label className="label" htmlFor="custom-text">Or write your own</label>
+        <textarea id="custom-text" className="input" rows={2} maxLength={1000} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Type the exact text you want to send…" />
+        <div className="mt-2">
+          <PrimaryBtn
+            ariaLabel="Save custom text draft"
+            disabled={busy}
+            onClick={() => {
+              if (!custom.trim()) {
+                setError("Write the text first — or tap a template above to draft one.");
+                return;
+              }
+              setError(null);
+              void draft("custom", custom);
+            }}
+          >
+            Save draft
+          </PrimaryBtn>
+        </div>
+      </div>
+      {notice && <p className="notice" role="status">{notice}</p>}
+      <ErrBox error={error} />
+      {data.updates.length > 0 && (
+        <ul className="list">
+          {data.updates.map((u) => (
+            <li key={u.id}>
+              <Card>
+                <p className="text-sm" style={{ margin: 0 }}>{u.message}</p>
+                <p className="mt-1 text-xs muted" style={{ margin: "0.125rem 0 0" }}>
+                  {u.kind.replace("_", " ")} · {u.status} · {new Date(u.createdAt).toLocaleString()}
+                </p>
+                <div className="mt-2 row-wrap">
+                  <GhostBtn
+                    ariaLabel="Copy this text"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(u.message).catch(() => undefined);
+                      setCopiedId(u.id);
+                    }}
+                  >
+                    {copiedId === u.id ? "Copied ✓" : "Copy"}
+                  </GhostBtn>
+                  {phone && (
+                    <a href={`sms:${phone}?&body=${encodeURIComponent(u.message)}`} aria-label="Open this text in your Messages app" className="sms-link">
+                      Open in Messages
+                    </a>
+                  )}
+                  {u.status === "draft" && (
+                    <>
+                      <GhostBtn ariaLabel="Try sending through a connected texting service" onClick={() => void send(u.id)}>
+                        Send
+                      </GhostBtn>
+                      <GhostBtn ariaLabel="Mark this text as sent" onClick={() => void markSent(u.id)}>
+                        Mark sent
+                      </GhostBtn>
+                    </>
+                  )}
+                  <GhostBtn ariaLabel="Delete this text draft" onClick={() => void del(u.id)}>
+                    Delete
+                  </GhostBtn>
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+// --- History --------------------------------------------------------------------------
+
+const EVENT_LABEL: Record<string, string> = {
+  created: "Job created",
+  edited: "Details edited",
+  stage_changed: "Stage changed",
+  item_added: "Estimate item added",
+  item_edited: "Estimate item edited",
+  item_approved: "Draft item approved",
+  item_rejected: "Draft item rejected",
+  item_removed: "Estimate item removed",
+  cost_added: "Cost logged",
+  cost_removed: "Cost removed",
+  note_added: "Field note added",
+  photo_added: "Photo added",
+  estimate_issued: "Estimate issued",
+  invoice_issued: "Invoice created",
+  invoice_sent: "Invoice sent",
+  invoice_status: "Invoice status changed",
+  payment_recorded: "Payment recorded",
+  refund_recorded: "Refund recorded",
+  text_drafted: "Customer text drafted",
+  text_sent: "Customer text sent",
+  archived: "Job archived",
+  restored: "Job restored",
+  advisor_alert_answered: "Advisor alert answered",
+};
+
+function HistorySection({ data }: { data: JobDetailData }) {
+  return (
+    <Section title="History — what happened on this job">
+      {data.events.length === 0 ? (
+        <p className="text-sm muted">
+          Nothing recorded yet. Creating, editing, stage changes, approvals, invoices,
+          payments and refunds all land here with who did them and when.
+        </p>
+      ) : (
+        <ul className="divided">
+          {data.events.map((e) => (
+            <li key={e.id}>
+              <p className="text-sm" style={{ margin: 0 }}>
+                <strong>{EVENT_LABEL[e.type] ?? e.type.replace(/_/g, " ")}</strong>
+                {e.detail && e.detail !== EVENT_LABEL[e.type] ? (
+                  <span className="muted"> — {e.detail}</span>
+                ) : null}
+              </p>
+              <p className="text-xs muted" style={{ margin: 0 }}>
+                {e.actorName} · {new Date(e.createdAt).toLocaleString()}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+// --- Edit job details -------------------------------------------------------------------
+
+function EditJobSection({ data, onChange }: { data: JobDetailData; onChange: () => void }) {
+  const customers = useLoad(() => listCustomers());
+  const [open, setOpen] = useState(false);
+  const [customerId, setCustomerId] = useState(data.job.customerId);
+  const [title, setTitle] = useState(data.job.title);
+  const [description, setDescription] = useState(data.job.description);
+  const [address, setAddress] = useState(data.job.address);
+  const [scheduledDate, setScheduledDate] = useState(data.job.scheduledDate ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <Section title="Job details & schedule">
+        <GhostBtn onClick={() => setOpen(true)}>Edit job details</GhostBtn>
+      </Section>
+    );
+  }
+  return (
+    <Section title="Job details & schedule">
+      <Card>
+        <form
+          className="form-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!title.trim()) {
+              setError("The job needs a title.");
+              return;
+            }
+            setBusy(true);
+            setError(null);
+            saveJob({ id: data.job.id, customerId, title, description, address, scheduledDate: scheduledDate || null })
+              .then(() => {
+                setOpen(false);
+                onChange();
+              })
+              .catch((err) => setError(errText(err)))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <div>
+            <label className="label" htmlFor="edit-job-customer">Customer</label>
+            <select id="edit-job-customer" className="input" value={customerId} onChange={(e) => setCustomerId(Number(e.target.value))}>
+              {(customers.data?.customers ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="edit-job-title">Title</label>
+            <input id="edit-job-title" className="input" maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div>
+            <label className="label" htmlFor="edit-job-desc">What needs doing</label>
+            <textarea id="edit-job-desc" className="input" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <div className="grid-2">
+            <div>
+              <label className="label" htmlFor="edit-job-address">Job address</label>
+              <input id="edit-job-address" className="input" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} />
+            </div>
+            {data.features.scheduling && (
+            <div>
+              <label className="label" htmlFor="edit-job-date">Scheduled date</label>
+              <input id="edit-job-date" type="date" className="input" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
+            </div>
+            )}
+          </div>
+          <ErrBox error={error} />
+          <div className="row-wrap">
+            <PrimaryBtn submit ariaLabel="Save job details" disabled={busy}>
+              {busy ? "Saving…" : "Save details"}
+            </PrimaryBtn>
+            <GhostBtn onClick={() => setOpen(false)}>Cancel</GhostBtn>
+          </div>
+        </form>
+      </Card>
+    </Section>
+  );
+}
+
+// --- Archive / delete ---------------------------------------------------------------------
+
+function JobSettingsSection({ jobId, data, onDeleted, onChange }: { jobId: number; data: JobDetailData; onDeleted: () => void; onChange: () => void }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const j = data.job;
+
+  const run = async (fn: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      after?.();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Archive or delete">
+      <ErrBox error={error} />
+      <Card>
+        {j.archived ? (
+          <>
+            <p className="text-sm">
+              This job is archived. It&apos;s out of the working lists, but its invoices, payments
+              and history are all still here.
+            </p>
+            <div className="mt-2">
+              <PrimaryBtn ariaLabel="Bring this job back from the archive" disabled={busy} onClick={() => void run(() => restoreJob({ jobId }), onChange)}>
+                Bring it back
+              </PrimaryBtn>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">
+              Done with this job but want the records? Archive it — it leaves the working
+              lists and nothing is deleted.
+            </p>
+            <div className="mt-2">
+              <GhostBtn ariaLabel="Archive this job" disabled={busy} onClick={() => void run(() => archiveJob({ jobId }), onChange)}>
+                Archive this job
+              </GhostBtn>
+            </div>
+          </>
+        )}
+        <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+          {j.hasMoney ? (
+            <p className="text-sm muted">
+              This job has invoices or payments, so it can&apos;t be deleted — deleting would
+              erase the money trail. Cancel it (from the stage buttons at the top) or archive
+              it instead.
+            </p>
+          ) : confirmDelete ? (
+            <div className="row-wrap">
+              <p className="text-sm">Delete this job and everything on it? This can&apos;t be undone.</p>
+              <PrimaryBtn ariaLabel="Confirm delete job" disabled={busy} onClick={() => void run(() => deleteJob({ jobId }), onDeleted)}>
+                Yes, delete it
+              </PrimaryBtn>
+              <GhostBtn onClick={() => setConfirmDelete(false)}>Keep it</GhostBtn>
+            </div>
+          ) : (
+            <>
+              <p className="text-sm muted">
+                No invoices or payments on this job, so it can be deleted for good — meant
+                for empty test jobs.
+              </p>
+              <div className="mt-2">
+                <GhostBtn onClick={() => setConfirmDelete(true)}>Delete this job</GhostBtn>
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+    </Section>
+  );
+}

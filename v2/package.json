@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@supabase/ssr": "^0.7.0",
+    "@supabase/supabase-js": "^2.45.0",
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "stripe": "^18.3.0",
+    "zod": "^3.25.0"
+  },
+  "description": "FieldNDesk standalone backend \u2014 Next.js App Router + Supabase + Stripe test mode. Solo-contractor quote-to-cash. Vercel only.",
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "contractor-corner-v2",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "next lint",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-test-module-mocks --import tsx --test tests/limits.test.ts tests/advisor-model.test.ts tests/role-money.test.ts tests/features.test.ts tests/errors.test.ts tests/underpriced.test.ts tests/price-match.test.ts tests/trial.test.ts"
+  },
+  "version": "0.1.0"
+}

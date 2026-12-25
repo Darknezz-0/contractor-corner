@@ -1,0 +1,208 @@
+"use server";
+
+// Admin backend (Rob, Dec 16, 2026): member/business counts, login
+// help, subscription/trial status. Gated to ADMIN_EMAILS (comma
+// separated env; defaults to Rob's platform addresses). Every action
+// is written to admin_audit_log. No impersonation/view-as: login help
+// sends the user their own reset/confirmation email, never a link to
+// the admin.
+
+import { z } from "zod";
+import { getAuthAccount } from "@/lib/db/session";
+import { adminDb } from "@/lib/db/helpers";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+const DEFAULT_ADMINS = [
+  "fieldndesk@gmail.com",
+  "robmayberry1980@gmail.com",
+  "robmayberry2020@gmail.com",
+];
+
+/** True when the signed-in email is on the platform admin list. */
+export async function isPlatformAdmin(): Promise<boolean> {
+  try {
+    const { userEmail } = await getAuthAccount();
+    const allow = (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const admins = allow.length > 0 ? allow : DEFAULT_ADMINS;
+    return Boolean(userEmail && admins.includes(userEmail.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+async function requireAdmin(): Promise<string> {
+  const { userEmail } = await getAuthAccount();
+  const allow = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const admins = allow.length > 0 ? allow : DEFAULT_ADMINS;
+  if (!userEmail || !admins.includes(userEmail.toLowerCase())) {
+    throw new Error("Admin access only.");
+  }
+  return userEmail;
+}
+
+async function audit(adminEmail: string, action: string, target?: string, detail?: string) {
+  try {
+    await adminDb().from("admin_audit_log").insert({
+      admin_email: adminEmail,
+      action,
+      target: target ?? null,
+      detail: detail ?? null,
+    });
+  } catch {
+    // Audit is best-effort until migration 0011 is confirmed everywhere.
+  }
+}
+
+export async function getAdminOverview(page = 0, search = "") {
+  const adminEmail = await requireAdmin();
+  const db = adminDb();
+  const PAGE = 25;
+  const now = Date.now();
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  let wsQuery = db.from("workspaces").select(
+    "id, business_name, trade, business_size, created_at, subscription_status, trial_started_at, trial_ends_at, owner_account_id",
+    { count: "exact" },
+  ).order("created_at", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
+  if (search.trim()) wsQuery = wsQuery.ilike("business_name", `%${search.trim()}%`);
+  const [workspaces, bizCount, memCount, officeCount, fieldCount, jobCount, monthJobs, trialCount, subCount, trialEndingSoon] =
+    await Promise.all([
+      wsQuery,
+      db.from("workspaces").select("id", { count: "exact", head: true }),
+      db.from("memberships").select("id", { count: "exact", head: true }),
+      db.from("memberships").select("id", { count: "exact", head: true }).eq("role", "office"),
+      db.from("memberships").select("id", { count: "exact", head: true }).eq("role", "field"),
+      db.from("jobs").select("id", { count: "exact", head: true }),
+      db.from("jobs").select("id", { count: "exact", head: true }).gte("created_at", `${monthPrefix}-01`),
+      db.from("workspaces").select("id", { count: "exact", head: true }).gt("trial_ends_at", new Date(now).toISOString()),
+      db.from("workspaces").select("id", { count: "exact", head: true }).eq("subscription_status", "active"),
+      db.from("workspaces").select("id", { count: "exact", head: true }).gt("trial_ends_at", new Date(now).toISOString()).lt("trial_ends_at", new Date(now + 3 * 86400000).toISOString()),
+    ]);
+  const ws = (workspaces.data ?? []) as Record<string, unknown>[];
+  const ids = ws.map((w) => w.id as number);
+  const [memberships, accounts, jobs] = ids.length
+    ? await Promise.all([
+        db.from("memberships").select("workspace_id, account_id, role").in("workspace_id", ids),
+        db.from("accounts").select("id, display_name").in("id", ws.map((w) => w.owner_account_id as string)),
+        db.from("jobs").select("workspace_id, created_at").in("workspace_id", ids),
+      ])
+    : [{ data: [] }, { data: [] }, { data: [] }];
+  const mem = (memberships.data ?? []) as { workspace_id: number; account_id: string; role: string }[];
+  const acc = new Map(
+    ((accounts.data ?? []) as { id: string; display_name: string | null }[]).map((a) => [a.id, a.display_name]),
+  );
+  const jobRows = (jobs.data ?? []) as { workspace_id: number; created_at: string }[];
+  const businesses = ws.map((w) => {
+    const members = mem.filter((m) => m.workspace_id === w.id);
+    const trialEnds = w.trial_ends_at ? new Date(w.trial_ends_at as string).getTime() : null;
+    return {
+      id: w.id as number,
+      businessName: (w.business_name as string) ?? "",
+      trade: (w.trade as string) ?? "",
+      size: (w.business_size as string) ?? "",
+      createdAt: (w.created_at as string) ?? null,
+      ownerName: acc.get(w.owner_account_id as string) ?? "",
+      memberCount: members.length,
+      officeCount: members.filter((m) => m.role === "office").length,
+      fieldCount: members.filter((m) => m.role === "field").length,
+      jobsTotal: jobRows.filter((j) => j.workspace_id === w.id).length,
+      jobsThisMonth: jobRows.filter(
+        (j) => j.workspace_id === w.id && j.created_at.slice(0, 7) === monthPrefix,
+      ).length,
+      subscriptionStatus: (w.subscription_status as string) ?? null,
+      inTrial: trialEnds != null && trialEnds > now,
+      trialEndsAt: (w.trial_ends_at as string) ?? null,
+    };
+  });
+  const { data: auditRows } = await db
+    .from("admin_audit_log")
+    .select("admin_email, action, target, created_at")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  return {
+    totals: {
+      businesses: bizCount.count ?? 0,
+      members: memCount.count ?? 0,
+      office: officeCount.count ?? 0,
+      field: fieldCount.count ?? 0,
+      jobs: jobCount.count ?? 0,
+      jobsThisMonth: monthJobs.count ?? 0,
+      inTrial: trialCount.count ?? 0,
+      subscribed: subCount.count ?? 0,
+      trialEndingSoon: trialEndingSoon.count ?? 0,
+    },
+    businesses,
+    page,
+    pageSize: PAGE,
+    filteredTotal: workspaces.count ?? businesses.length,
+    recentAdminActions: (auditRows ?? []) as {
+      admin_email: string; action: string; target: string | null; created_at: string;
+    }[],
+    adminEmail,
+  };
+}
+
+const loginHelpRequest = z.object({
+  email: z.string().email().max(200),
+  kind: z.enum(["password_reset", "resend_confirmation"]),
+});
+
+/** Sends the user their own login-help email. Never returns a link. */
+export async function adminLoginHelp(input: z.infer<typeof loginHelpRequest>) {
+  const adminEmail = await requireAdmin();
+  const args = loginHelpRequest.parse(input);
+  const supabase = await createServerSupabaseClient();
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "https://fieldndesk.com";
+  let error: { message: string } | null = null;
+  if (args.kind === "password_reset") {
+    ({ error } = await supabase.auth.resetPasswordForEmail(args.email, {
+      redirectTo: `${origin}/callback`,
+    }));
+  } else {
+    ({ error } = await supabase.auth.resend({
+      type: "signup",
+      email: args.email,
+      options: { emailRedirectTo: `${origin}/callback` },
+    }));
+  }
+  await audit(adminEmail, args.kind, args.email, error ? `error: ${error.message}` : "sent");
+  if (error) throw new Error(`Couldn't send: ${error.message}`);
+  return { sent: true as const, kind: args.kind, email: args.email };
+}
+
+
+/** Support tickets for the admin Support tab (search + pagination). */
+export async function getAdminTickets(page = 0, search = "", status = "open") {
+  await requireAdmin();
+  const db = adminDb();
+  const PAGE = 25;
+  let q = db.from("support_tickets")
+    .select("id, business_name, requester_name, requester_role, reply_email, message, status, priority, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(page * PAGE, page * PAGE + PAGE - 1);
+  if (status !== "all") q = q.eq("status", status);
+  if (search.trim()) q = q.or(`business_name.ilike.%${search.trim()}%,reply_email.ilike.%${search.trim()}%,message.ilike.%${search.trim()}%`);
+  const { data, count } = await q;
+  return { tickets: data ?? [], total: count ?? 0, page, pageSize: PAGE };
+}
+
+const ticketUpdate = z.object({
+  id: z.number().int().positive(),
+  status: z.enum(["open", "waiting", "closed"]),
+});
+
+export async function updateAdminTicket(input: z.infer<typeof ticketUpdate>) {
+  const adminEmail = await requireAdmin();
+  const args = ticketUpdate.parse(input);
+  const { error } = await adminDb().from("support_tickets")
+    .update({ status: args.status, updated_at: new Date().toISOString() })
+    .eq("id", args.id);
+  if (error) throw new Error(error.message);
+  await audit(adminEmail, "ticket_status", `#${args.id}`, args.status);
+  return { ok: true as const };
+}

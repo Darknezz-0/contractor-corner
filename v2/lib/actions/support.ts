@@ -1,0 +1,73 @@
+"use server";
+
+// Support escalation (Rob, Dec 16, 2026): quick answers first, a human
+// always one tap away. The form sends to fieldndesk@gmail.com through
+// Resend (free tier, verified precisionwebconcepts.com domain) when
+// RESEND_API_KEY is set in Vercel; until then it reports the mailto
+// fallback so the panel is never a dead end.
+
+import { z } from "zod";
+import { requireSess } from "@/lib/db/session";
+import { adminDb } from "@/lib/db/helpers";
+
+const supportRequest = z.object({
+  replyEmail: z.string().email().max(200),
+  message: z.string().min(1).max(4000),
+});
+
+export async function sendSupportMessage(input: z.infer<typeof supportRequest>) {
+  const args = supportRequest.parse(input);
+  const sess = await requireSess();
+  // Ticket first (Dec 18, 2026): every request is recorded with a
+  // ticket number, even before email sending is configured.
+  const { data: ticket } = await adminDb()
+    .from("support_tickets")
+    .insert({
+      workspace_id: sess.workspace.id,
+      business_name: sess.workspace.business_name ?? null,
+      requester_name: sess.actorName,
+      requester_role: sess.role,
+      reply_email: args.replyEmail,
+      message: args.message,
+    })
+    .select("id")
+    .single();
+  const ticketId = (ticket as { id: number } | null)?.id ?? null;
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return { sent: false as const, reason: "not_configured" as const, ticketId };
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: "FieldNDesk <support@fieldndesk.com>",
+      to: ["fieldndesk@gmail.com"],
+      reply_to: args.replyEmail,
+      subject: `FieldNDesk support #${ticketId ?? "?"} — ${sess.workspace.business_name ?? "a business"}`,
+      text: [
+        `Business: ${sess.workspace.business_name ?? ""}`,
+        `From: ${sess.actorName} (${sess.role})`,
+        `Account email: ${sess.userEmail ?? ""}`,
+        `Reply to: ${args.replyEmail}`,
+        "",
+        args.message,
+      ].join("\n"),
+    }),
+  });
+  // Auto-acknowledge with ticket number + same-business-day promise.
+  await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: "FieldNDesk <support@fieldndesk.com>",
+      to: [args.replyEmail],
+      subject: `We got your message — ticket #${ticketId ?? "?"}`,
+      text: `Thanks for reaching out. Your support ticket is #${ticketId ?? "?"}. A person will reply the same business day. If you can't work because of this, reply and say URGENT.\n\nFieldNDesk`,
+    }),
+  }).catch(() => undefined);
+  if (!res.ok) return { sent: false as const, reason: "send_failed" as const, ticketId };
+  return { sent: true as const, ticketId };
+}

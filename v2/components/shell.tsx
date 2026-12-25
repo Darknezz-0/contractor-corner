@@ -1,0 +1,173 @@
+// App shell (client): sticky header with the logo mark, business
+// name, member · role · trade, the "N to sync" badge, and a hamburger
+// menu holding every destination (Rob, Dec 20, 2026: bottom nav moved
+// into the menu; Billing was too hard to find buried in Setup).
+// Field accounts get Jobs / Customers / Setup only: Money, Prices and
+// Billing are office-only. Platform Admin shows for platform admins
+// only. Inside /admin the business menu is hidden (admin has its own
+// shell and exit). Every navigation starts the new page at the top.
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { OutboxProvider, useOutbox } from "@/components/outbox-context";
+import { CCMark } from "@/components/ui";
+import { scrollPageToTop } from "@/lib/helpers";
+import { signOut } from "@/lib/actions/auth";
+import type { Role } from "@/lib/types";
+import type { WorkspaceFeatures } from "@/lib/features";
+
+const TABS: {
+  href: string;
+  label: string;
+  officeOnly?: boolean;
+  feature?: "moneyView" | "priceBook";
+  match: (path: string) => boolean;
+}[] = [
+  { href: "/jobs", label: "Jobs", match: (p) => p === "/jobs" || p.startsWith("/jobs/") },
+  { href: "/customers", label: "Customers", match: (p) => p === "/customers" },
+  { href: "/money", label: "Money", officeOnly: true, feature: "moneyView", match: (p) => p === "/money" },
+  { href: "/prices", label: "Prices", officeOnly: true, feature: "priceBook", match: (p) => p === "/prices" },
+  { href: "/setup", label: "Setup", match: (p) => p === "/setup" },
+];
+
+function ShellInner({
+  businessName,
+  trade,
+  accountName,
+  role,
+  features,
+  isPlatformAdmin,
+  children,
+}: {
+  businessName: string;
+  trade: string;
+  accountName: string;
+  role: Role;
+  features?: WorkspaceFeatures;
+  isPlatformAdmin?: boolean;
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const { pendingCount } = useOutbox();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
+
+  // Every navigation — switching tabs, opening a job, going back —
+  // starts the new page at the top: scroll on the change, again after
+  // paint, and again shortly after, once the new page's data has
+  // loaded and laid out (a late layout can otherwise restore the old
+  // offset).
+  useEffect(() => {
+    const go = () => scrollPageToTop(rootRef.current);
+    go();
+    const raf = requestAnimationFrame(go);
+    const t1 = window.setTimeout(go, 150);
+    const t2 = window.setTimeout(go, 500);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [pathname]);
+
+  return (
+    <div ref={rootRef} id="cc-app-root" className="cc-root">
+      <header className="cc-header">
+        <div className="cc-header-inner">
+          <CCMark size={38} />
+          <div className="cc-header-spacer">
+            <p className="cc-header-title text-metal-silver">
+              {businessName?.trim() || "FieldNDesk"}
+            </p>
+            <p className="cc-header-sub">
+              {accountName} · {role === "field" ? "Field" : "Office"}
+              {trade?.trim() ? ` · ${trade}` : ""}
+            </p>
+          </div>
+          {pendingCount > 0 && features?.offlineIndicator !== false && (
+            <button
+              type="button"
+              onClick={() => {
+                scrollPageToTop(rootRef.current);
+                router.push("/setup");
+              }}
+              aria-label={`${pendingCount} captures waiting to sync — open sync status`}
+              className="cc-sync-badge btn-metal-accent"
+            >
+              {pendingCount} to sync
+            </button>
+          )}
+          {pathname !== "/admin" && (
+            <button
+              type="button"
+              className="cc-menu-btn"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? "✕" : "☰"}
+            </button>
+          )}
+        </div>
+        {menuOpen && pathname !== "/admin" && (
+          <nav aria-label="Main menu" className="cc-menu">
+            {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
+              <Link
+                key={t.href}
+                href={t.href}
+                aria-current={t.match(pathname) ? "page" : undefined}
+                className="cc-menu-item"
+                onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
+              >
+                {t.label}
+              </Link>
+            ))}
+            {role === "office" && (
+              <a href="/setup#billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+                Billing / Subscription
+              </a>
+            )}
+            <a href="/help" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              Help
+            </a>
+            {isPlatformAdmin && (
+              <a href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+                Platform Admin
+              </a>
+            )}
+            <button
+              type="button"
+              className="cc-menu-item"
+              onClick={() => { setMenuOpen(false); void signOut(); }}
+            >
+              Sign out
+            </button>
+          </nav>
+        )}
+      </header>
+
+      <main className="cc-main">{children}</main>
+
+    </div>
+  );
+}
+
+export function AppShell(props: {
+  businessName: string;
+  trade: string;
+  accountName: string;
+  role: Role;
+  features?: WorkspaceFeatures;
+  isPlatformAdmin?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <OutboxProvider>
+      <ShellInner {...props} />
+    </OutboxProvider>
+  );
+}
