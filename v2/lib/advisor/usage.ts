@@ -15,7 +15,13 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Sess } from "@/lib/db/session";
-import { advisorMonthlyCeiling } from "@/lib/env";
+import { advisorGlobalMonthlyCeiling, advisorMonthlyCeiling } from "@/lib/env";
+import {
+  ADVISOR_GLOBAL_BLOCKED_MESSAGE,
+  RATE_BUCKETS,
+  globalCeilingState,
+} from "@/lib/rate-limit-core";
+import { createHash } from "crypto";
 import { monthPrefixChicago } from "@/lib/money";
 import type { AdvisorUsageMonthlyRow } from "@/lib/db/types";
 
@@ -23,9 +29,10 @@ import type { AdvisorUsageMonthlyRow } from "@/lib/db/types";
 export class AdvisorLimitError extends Error {
   used: number;
   limit: number;
-  constructor(used: number, limit: number) {
+  constructor(used: number, limit: number, message?: string) {
     super(
-      `You've used all ${limit} Advisor checks this month (${used} of ${limit}). Advisor checks start again on the 1st of next month.`,
+      message ??
+        `You've used all ${limit} Advisor checks this month (${used} of ${limit}). Advisor checks start again on the 1st of next month.`,
     );
     this.name = "AdvisorLimitError";
     this.used = used;
@@ -90,6 +97,100 @@ export async function getAdvisorUsage(
   return toUsage(month, row, advisorMonthlyCeiling());
 }
 
+
+/** Throttled system_events insert for global-ceiling alert/block. */
+async function logCeilingEventOnce(
+  admin: SupabaseClient,
+  level: "warn" | "error",
+  message: string,
+  throttleHours: number,
+): Promise<void> {
+  try {
+    const since = new Date(Date.now() - throttleHours * 3600 * 1000).toISOString();
+    const { data } = await admin
+      .from("system_events")
+      .select("id")
+      .eq("event_type", "advisor_global_ceiling")
+      .gte("created_at", since)
+      .limit(1);
+    if (data && data.length > 0) return;
+    await admin.from("system_events").insert({
+      level,
+      event_type: "advisor_global_ceiling",
+      message,
+      detail: {},
+    });
+  } catch {
+    // Logging must never break the Advisor path.
+  }
+}
+
+/**
+ * Burst + global spend guards, checked before a use is recorded.
+ * Burst: 10 uses / 10 min per business (rate_limit_hits, fail-open
+ * if that table is unreachable). Global: sum of all businesses'
+ * check_runs this month vs ADVISOR_GLOBAL_MONTHLY_CEILING
+ * (default 5,000) — 80% logs an alert event, 100% refuses.
+ */
+async function checkBurstAndGlobalCeiling(
+  admin: SupabaseClient,
+  sess: Sess,
+  month: string,
+): Promise<void> {
+  const burst = RATE_BUCKETS.advisor_burst;
+  try {
+  const subjectHash = createHash("sha256").update(String(sess.wsId)).digest("hex");
+  const since = new Date(Date.now() - burst.windowSeconds * 1000).toISOString();
+  const { count, error: burstErr } = await admin
+    .from("rate_limit_hits")
+    .select("id", { count: "exact", head: true })
+    .eq("bucket", "advisor_burst")
+    .eq("subject_hash", subjectHash)
+    .gte("created_at", since);
+  if (!burstErr && (count ?? 0) >= burst.limit) {
+    throw new AdvisorLimitError(count ?? burst.limit, burst.limit, burst.message);
+  }
+  if (!burstErr) {
+    await admin
+      .from("rate_limit_hits")
+      .insert({ bucket: "advisor_burst", subject_hash: subjectHash })
+      .then(() => undefined, () => undefined);
+  }
+  } catch (e) {
+    if (e instanceof AdvisorLimitError) throw e;
+    // Burst counting is fail-open; the ceilings below still apply.
+  }
+
+  const ceiling = advisorGlobalMonthlyCeiling();
+  const { data: rows, error: sumErr } = await admin
+    .from("advisor_usage_monthly")
+    .select("check_runs")
+    .eq("month", month);
+  if (sumErr) throw usageError("Loading Advisor usage", sumErr);
+  const total = ((rows ?? []) as { check_runs: number }[]).reduce(
+    (n, r) => n + (r.check_runs ?? 0),
+    0,
+  );
+  const state = globalCeilingState(total, ceiling);
+  if (state === "blocked") {
+    await logCeilingEventOnce(
+      admin,
+      "error",
+      `Advisor global ceiling reached: ${total}/${ceiling} checks this month — model-backed checks paused`,
+      1,
+    );
+    throw new AdvisorLimitError(total, ceiling, ADVISOR_GLOBAL_BLOCKED_MESSAGE);
+  }
+  if (state === "alert") {
+    await logCeilingEventOnce(
+      admin,
+      "warn",
+      `Advisor global usage at ${total}/${ceiling} checks this month (80% alert)`,
+      24,
+    );
+  }
+}
+
 /**
  * Records one Advisor use for the current month, or throws
  * AdvisorLimitError when the ceiling is already reached (nothing is
@@ -105,6 +206,7 @@ export async function takeAdvisorUse(
   const month = currentMonthPrefix();
   const limit = advisorMonthlyCeiling();
   const inference = options?.inference === true;
+  await checkBurstAndGlobalCeiling(admin, sess, month);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await loadRow(admin, sess.wsId, month);

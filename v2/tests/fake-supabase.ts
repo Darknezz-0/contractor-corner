@@ -38,6 +38,8 @@ type Row = Record<string, unknown>;
 class FakeQuery {
   private mode: "select" | "insert" | "update" = "select";
   private filters: { col: string; val: unknown }[] = [];
+  private gteFilters: { col: string; val: string }[] = [];
+  private wantCount = false;
   private orderCol: string | null = null;
   private orderAsc = true;
   private limitCount: number | null = null;
@@ -49,7 +51,13 @@ class FakeQuery {
     private db: FakeDb,
   ) {}
 
-  select(): this {
+  select(_cols?: string, opts?: { count?: string; head?: boolean }): this {
+    if (opts?.count) this.wantCount = true;
+    return this;
+  }
+
+  gte(col: string, val: string): this {
+    this.gteFilters.push({ col, val });
     return this;
   }
 
@@ -82,7 +90,10 @@ class FakeQuery {
   }
 
   private matches(row: Row): boolean {
-    return this.filters.every((f) => row[f.col] === f.val);
+    return (
+      this.filters.every((f) => row[f.col] === f.val) &&
+      this.gteFilters.every((f) => String(row[f.col] ?? "") >= f.val)
+    );
   }
 
   private selected(): Row[] {
@@ -99,9 +110,10 @@ class FakeQuery {
     return this.limitCount == null ? out : out.slice(0, this.limitCount);
   }
 
-  private run(): { data: Row[] | null; error: { message: string } | null } {
+  private run(): { data: Row[] | null; error: { message: string } | null; count?: number } {
     if (this.mode === "select") {
-      return { data: this.selected(), error: null };
+      const rows = this.selected();
+      return { data: rows, error: null, count: this.wantCount ? rows.length : undefined };
     }
     if (this.mode === "insert") {
       // Unique constraints the code relies on.
@@ -185,7 +197,7 @@ class FakeQuery {
   }
 
   then(
-    resolve: (v: { data: Row[] | null; error: { message: string } | null }) => void,
+    resolve: (v: { data: Row[] | null; error: { message: string } | null; count?: number }) => void,
     reject?: (e: unknown) => void,
   ): void {
     try {

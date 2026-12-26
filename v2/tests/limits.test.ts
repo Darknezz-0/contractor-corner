@@ -171,6 +171,10 @@ test("advisor: 50 check runs recorded, rules still run at ceiling, count survive
   const jobId = job.id as number;
 
   for (let i = 1; i <= 50; i++) {
+    // Simulate time passing between checks: the Advisor burst limit
+    // (10 per 10 minutes) would otherwise pause model-backed checks
+    // long before the monthly ceiling this test is about.
+    if (i % 9 === 0) db.tables["rate_limit_hits"] = [];
     const raised = await runEstimateChecks(sess, jobId, i, [], 0);
     assert.equal(raised.length, 1); // missing material/labour fires
   }

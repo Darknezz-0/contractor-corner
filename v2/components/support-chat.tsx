@@ -104,14 +104,17 @@ export function SupportChat({
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
+  const [limitNote, setLimitNote] = useState<string | null>(null);
 
   const submit = async () => {
     if (!message.trim() || !replyEmail.trim()) return;
     setSending(true);
     setSendFailed(false);
+    setLimitNote(null);
     try {
       const r = await sendSupportMessage({ replyEmail: replyEmail.trim(), message: message.trim() });
       if (r.sent) setSent(true);
+      else if (r.reason === "rate_limited") setLimitNote(r.message);
       else setSendFailed(true);
     } catch {
       setSendFailed(true);
@@ -251,6 +254,9 @@ export function SupportChat({
                 Or use your email app
               </a>
             </div>
+            {limitNote && (
+              <p className="mt-1 text-xs" role="alert">{limitNote}</p>
+            )}
             {sendFailed && (
               <p className="mt-1 text-xs" role="alert">
                 That didn&apos;t send — use “Or use your email app” above and it goes

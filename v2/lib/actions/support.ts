@@ -10,6 +10,7 @@ import { z } from "zod";
 import { requireSess } from "@/lib/db/session";
 import { adminDb } from "@/lib/db/helpers";
 import { logSystemEvent } from "@/lib/system-log";
+import { takeRateLimit } from "@/lib/rate-limit";
 
 const supportRequest = z.object({
   replyEmail: z.string().email().max(200),
@@ -19,6 +20,11 @@ const supportRequest = z.object({
 export async function sendSupportMessage(input: z.infer<typeof supportRequest>) {
   const args = supportRequest.parse(input);
   const sess = await requireSess();
+  const supportBlocked = await takeRateLimit("support_workspace", String(sess.workspace.id), {
+    actorEmail: sess.userEmail,
+    workspaceId: sess.workspace.id,
+  });
+  if (supportBlocked) return { sent: false as const, reason: "rate_limited" as const, ticketId: null, message: supportBlocked };
   // Ticket first (Dec 18, 2026): every request is recorded with a
   // ticket number, even before email sending is configured.
   const { data: ticket } = await adminDb()

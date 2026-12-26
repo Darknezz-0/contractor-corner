@@ -17,6 +17,7 @@ import { requireSess } from "@/lib/db/session";
 import { db, dbError, getJobRow, logEvent, photoStorageKey } from "@/lib/db/helpers";
 import { storageAdapter, MAX_PHOTO_BYTES } from "@/lib/adapters/storage";
 import { workspaceStorageCapBytes } from "@/lib/env";
+import { sanitizePhoto } from "@/lib/photo-sanitize";
 
 const MIME_ALLOWLIST = ["image/jpeg", "image/png", "image/webp"] as const;
 
@@ -81,9 +82,19 @@ export async function POST(req: Request) {
         { status: 413 },
       );
     }
-    const key = photoStorageKey(sess.wsId, parsed.data.jobId, file.type);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await storageAdapter.put(key, bytes, file.type);
+    // Strip EXIF/GPS/XMP metadata server-side before anything is
+    // stored; also verifies the bytes really are the declared type.
+    let cleaned;
+    try {
+      cleaned = sanitizePhoto(new Uint8Array(await file.arrayBuffer()), file.type);
+    } catch (e) {
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : "That photo could not be read." },
+        { status: 400 },
+      );
+    }
+    const key = photoStorageKey(sess.wsId, parsed.data.jobId, cleaned.mimeType);
+    await storageAdapter.put(key, cleaned.bytes, cleaned.mimeType);
     const client = await db();
     const { data: inserted, error } = await client
       .from("photos")
@@ -94,7 +105,7 @@ export async function POST(req: Request) {
         storage_provider: storageAdapter.name,
         kind: parsed.data.kind,
         caption: parsed.data.caption.trim(),
-        size_bytes: file.size,
+        size_bytes: cleaned.bytes.byteLength,
       })
       .select("id")
       .single();

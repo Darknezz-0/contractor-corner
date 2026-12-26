@@ -16,6 +16,7 @@ export interface StorageProvider {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   getUrl(key: string): Promise<string>;
   remove(key: string): Promise<void>;
+  removeMany(keys: string[]): Promise<void>;
 }
 
 export const storageAdapter: StorageProvider = {
@@ -43,6 +44,13 @@ export const storageAdapter: StorageProvider = {
   async remove(key) {
     const admin = createServiceSupabaseClient();
     const { error } = await admin.storage.from(JOB_PHOTOS_BUCKET).remove([key]);
+    if (error) throw new Error(`Photo delete failed: ${error.message}`);
+  },
+
+  async removeMany(keys) {
+    if (keys.length === 0) return;
+    const admin = createServiceSupabaseClient();
+    const { error } = await admin.storage.from(JOB_PHOTOS_BUCKET).remove(keys);
     if (error) throw new Error(`Photo delete failed: ${error.message}`);
   },
 };

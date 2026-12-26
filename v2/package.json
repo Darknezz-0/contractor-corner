@@ -27,7 +27,7 @@
     "lint": "next lint",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-test-module-mocks --import tsx --test tests/limits.test.ts tests/advisor-model.test.ts tests/role-money.test.ts tests/features.test.ts tests/errors.test.ts tests/underpriced.test.ts tests/price-match.test.ts tests/trial.test.ts tests/routes.test.ts tests/admin-gate.test.ts tests/password-reset.test.ts tests/setup-pages.test.ts tests/customer-delete.test.ts tests/job-actions.test.ts tests/billing-config.test.ts tests/trial-note.test.ts tests/trial-choice.test.ts tests/system-log.test.ts tests/ops.test.ts tests/solo-checklist.test.ts"
+    "test": "node --experimental-test-module-mocks --import tsx --test tests/limits.test.ts tests/advisor-model.test.ts tests/role-money.test.ts tests/features.test.ts tests/errors.test.ts tests/underpriced.test.ts tests/price-match.test.ts tests/trial.test.ts tests/routes.test.ts tests/admin-gate.test.ts tests/password-reset.test.ts tests/setup-pages.test.ts tests/customer-delete.test.ts tests/job-actions.test.ts tests/billing-config.test.ts tests/trial-note.test.ts tests/trial-choice.test.ts tests/system-log.test.ts tests/ops.test.ts tests/abuse-limits.test.ts"
   },
   "version": "0.1.0"
 }

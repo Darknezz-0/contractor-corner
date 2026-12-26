@@ -10,10 +10,15 @@ export const SYSTEM_EVENT_TYPES = [
   "checkout_attempt",
   "checkout_failed",
   "subscription_event",
+  "payment_failed",
+  "refund_issued",
   "support_ticket",
   "password_reset_requested",
   "password_changed",
   "admin_action",
+  "rate_limited",
+  "account_deleted",
+  "advisor_global_ceiling",
   "server_error",
 ] as const;
 

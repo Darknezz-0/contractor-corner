@@ -16,6 +16,7 @@ import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/env";
 import { logSystemEvent } from "@/lib/system-log";
+import { clientIp, takeRateLimit } from "@/lib/rate-limit";
 import {
   RESET_LINK_EXPIRED,
   RESET_REQUEST_NOTICE,
@@ -67,6 +68,11 @@ export async function signUp(input: z.infer<typeof emailPasswordRequest>) {
   const parsed = emailPasswordRequest.safeParse(input);
   if (!parsed.success) fail("/sign-up", "Check your name, email, and password and try again.");
   const args = parsed.data;
+  const email = args.email.trim().toLowerCase();
+  const ipBlocked = await takeRateLimit("signup_ip", await clientIp(), { actorEmail: email });
+  if (ipBlocked) fail("/sign-up", ipBlocked);
+  const emailBlocked = await takeRateLimit("signup_email", email, { actorEmail: email });
+  if (emailBlocked) fail("/sign-up", emailBlocked);
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.signUp({
     email: args.email.trim().toLowerCase(),
@@ -117,6 +123,8 @@ export async function signOut() {
 export async function resendConfirmation(input: { email: string }) {
   const email = (input.email ?? "").trim().toLowerCase();
   if (!email.includes("@")) fail("/sign-in", "Enter your email above first, then tap resend.");
+  const resendBlocked = await takeRateLimit("reset_email", email, { actorEmail: email });
+  if (resendBlocked) fail("/sign-in", resendBlocked);
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.auth.resend({
     type: "signup",
@@ -147,6 +155,12 @@ export async function requestPasswordReset(input: { email: string }) {
     redirect(
       `/forgot-password?error=${encodeURIComponent("Enter the email you signed up with.")}`,
     );
+  }
+  const resetBlocked =
+    (await takeRateLimit("reset_email", email, { actorEmail: email })) ??
+    (await takeRateLimit("reset_ip", await clientIp(), { actorEmail: email }));
+  if (resetBlocked) {
+    redirect(`/forgot-password?error=${encodeURIComponent(resetBlocked)}`);
   }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {

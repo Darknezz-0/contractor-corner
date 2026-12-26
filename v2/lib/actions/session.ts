@@ -38,6 +38,7 @@ import {
   type BusinessSize,
 } from "@/lib/features";
 import { logSystemEvent } from "@/lib/system-log";
+import { rateLimitBlocked, recordRateHit } from "@/lib/rate-limit";
 
 const sessionResponse = z.object({
   stage: z.enum(["no_account", "no_business", "ready"]),
@@ -261,6 +262,8 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
   if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
   if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
+  const inviteBlocked = await rateLimitBlocked("invite_fail", account.id, { actorEmail: userEmail });
+  if (inviteBlocked) return { ok: false as const, error: inviteBlocked };
   const code = args.inviteCode.trim().toUpperCase();
   if (code === "") {
     return { ok: false as const, error: "That invite code doesn't match any business. Check it with the business owner and try again." };
@@ -273,6 +276,7 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
     .maybeSingle();
   if (error) return { ok: false as const, error: "Couldn't check that invite code. Please try again." };
   if (!ws) {
+    await recordRateHit("invite_fail", account.id);
     return { ok: false as const, error: "That invite code doesn't match any business. Check it with the business owner and try again." };
   }
   if ((ws as { owner_account_id?: string }).owner_account_id === account.id) {

@@ -26,7 +26,6 @@ import type { Role, SyncConflict } from "@/lib/types";
 import {
   FEATURE_DEFS,
   presetForSize,
-  withTeamEnabled,
   type BusinessSize,
   type WorkspaceFeatures,
   SIZE_OPTIONS,
@@ -59,7 +58,6 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
   const [copied, setCopied] = useState(false);
   const [exportNote, setExportNote] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
-  const [teamBusy, setTeamBusy] = useState(false);
 
   // Fill the business form once the workspace loads (never overwrite
   // edits in progress).
@@ -73,8 +71,7 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
 
   const isOffice = state?.role === "office";
   const visibleSections = SETUP_SECTIONS.filter((sec) => {
-    // Team stays listed even when the Solo preset has it off — the
-    // section page is where a solo owner turns invites on in one tap.
+    if (sec.id === "team") return !!state?.features.team;
     if (sec.id === "advisor") return !!state?.features.advisorAlerts;
     if (sec.id === "billing") return isOffice;
     return true;
@@ -92,24 +89,6 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
       void stateLoad.reload();
     } catch (e) {
       setError(errText(e));
-    }
-  };
-
-  // One-tap Solo -> Small team (see lib/features withTeamEnabled).
-  const enableTeam = async () => {
-    if (!state) return;
-    setTeamBusy(true);
-    setError(null);
-    try {
-      await updateFeatures({
-        features: withTeamEnabled(state.features),
-        businessSize: "small_team",
-      });
-      void stateLoad.reload();
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setTeamBusy(false);
     }
   };
 
@@ -261,11 +240,7 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
                 <Link href={`/setup/${sec.id}`} className="setup-menu-item">
                   <span>
                     <span className="section-title" style={{ display: "block" }}>{sec.title}</span>
-                    <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>
-                      {sec.id === "team" && state && !state.features.team
-                        ? "You're set up Solo — turn on team invites here if you hire help."
-                        : sec.desc}
-                    </span>
+                    <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>{sec.desc}</span>
                   </span>
                   <span aria-hidden className="setup-menu-chevron">›</span>
                 </Link>
@@ -346,36 +321,6 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
           onError={setError}
         />
       </>)}
-
-      {section === "team" && !state.features.team && (
-        <Card>
-          <p className="section-title" style={{ fontSize: "1rem" }}>You&apos;re set up Solo</p>
-          <p className="mt-1 text-sm muted">
-            Team invites are off, so there&apos;s no invite code to give anyone yet —
-            that&apos;s normal for Solo, and nothing is broken. Hiring help? One tap
-            switches you to Small team: your invite code appears right here, helpers
-            join as Field and see only their jobs (never the money), and estimate
-            items they add wait for your approval. It doesn&apos;t change the price,
-            your jobs and settings stay as they are, and you can switch back anytime
-            in Setup → Features.
-          </p>
-          {isOffice ? (
-            <div className="mt-3">
-              <PrimaryBtn
-                ariaLabel="Turn on team invites and show my invite code"
-                disabled={teamBusy}
-                onClick={() => void enableTeam()}
-              >
-                {teamBusy ? "Turning on team…" : "Add a teammate — turn on team invites"}
-              </PrimaryBtn>
-            </div>
-          ) : (
-            <p className="mt-2 text-sm muted">
-              The office can turn team invites on here.
-            </p>
-          )}
-        </Card>
-      )}
 
       {section === "team" && state.features.team && (<>
         <p className="mb-2 text-sm muted">
@@ -539,12 +484,16 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
             <p className="text-sm" style={{ margin: 0 }}>
               Download everything this business has in the app: customers, jobs with their
               quote/cost/profit, and the full money ledger — as spreadsheets you can open
-              anywhere.
+              anywhere. The complete export is one file with every record (estimates,
+              invoices, payments, price book, photo list with download links, and more).
             </p>
             <div className="mt-2">
               <PrimaryBtn ariaLabel="Download my business data as spreadsheets" disabled={exportBusy} onClick={() => void doExport()}>
                 {exportBusy ? "Preparing…" : "Download my data"}
               </PrimaryBtn>
+              <a className="btn-ghost" href="/api/export?kind=full" download>
+                Complete export (one file)
+              </a>
             </div>
             {exportNote && <p className="notice" role="status">{exportNote}</p>}
           </Card>

@@ -62,3 +62,9 @@ export function hasSupabaseConfig(): boolean {
       process.env.SUPABASE_SERVICE_ROLE_KEY,
   );
 }
+
+/** Global Advisor ceiling across all businesses (see rate-limit-core). */
+export function advisorGlobalMonthlyCeiling(): number {
+  const n = Number(process.env.ADVISOR_GLOBAL_MONTHLY_CEILING ?? 5000);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5000;
+}

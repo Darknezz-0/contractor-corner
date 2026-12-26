@@ -19,6 +19,7 @@ import { advisorAdapter } from "@/lib/adapters/advisor";
 import { takeAdvisorUse } from "@/lib/advisor/usage";
 import { matchPriceBook, type PriceBookEntry } from "@/lib/advisor/price-match";
 import { storageAdapter } from "@/lib/adapters/storage";
+import { sanitizePhoto } from "@/lib/photo-sanitize";
 import type { Sess } from "./session";
 import { workspaceFreeJobLimit, workspaceIsPaid } from "./session";
 import type {
@@ -563,12 +564,14 @@ export async function applyPhoto(
   if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
     throw new Error("Photos must be JPEG, PNG or WebP images.");
   }
-  const bytes = Buffer.from(dataBase64, "base64");
-  if (bytes.byteLength > 10 * 1024 * 1024) {
+  const raw = Buffer.from(dataBase64, "base64");
+  if (raw.byteLength > 10 * 1024 * 1024) {
     throw new Error("That photo is too big — 10 MB is the limit after resizing.");
   }
-  const key = photoStorageKey(sess.wsId, jobId, mimeType);
-  await storageAdapter.put(key, bytes, mimeType);
+  // Strip EXIF/GPS/XMP before storage; verifies the real file type.
+  const { bytes, mimeType: cleanMime } = sanitizePhoto(new Uint8Array(raw), mimeType);
+  const key = photoStorageKey(sess.wsId, jobId, cleanMime);
+  await storageAdapter.put(key, bytes, cleanMime);
   const client = await db();
   const { data: inserted, error } = await client
     .from("photos")
