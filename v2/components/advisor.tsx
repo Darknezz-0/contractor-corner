@@ -101,38 +101,47 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
     }
   };
 
+  const SHORT_HINTS: Record<CheckKey, string> = {
+    forgotten_expenses: "No disposal, travel or delivery line",
+    missing_material_labour: "All labour or all materials",
+    unpaid_invoices: "Past due, money still owed",
+    cost_overrun: "Costs reaching the quote",
+    low_margin: "Priced under your profit floor",
+  };
+
   return (
     <Card>
-      <h2 className="section-title" style={{ fontSize: "1.25rem" }}>A second set of eyes on the numbers</h2>
-      <p className="mt-1 text-sm muted">
-        Your Advisor watches the figures already in the app — estimates, costs, invoices — and
-        asks when something looks off. It never invents numbers and never changes anything on
-        its own; every flag waits for a human to answer it. Pick what it should watch for.
+      <h2 className="center" style={{ fontSize: "1.3rem", margin: 0, lineHeight: 1.3, fontWeight: 700 }}>
+        A second set of eyes on the numbers
+      </h2>
+      <p className="mt-1 center text-sm muted">
+        Your Advisor flags numbers that look off. It never changes anything on its own.
       </p>
-      <div className="mt-3">
+      <p className="mt-3 text-sm" style={{ fontWeight: 700, marginBottom: 0 }}>Watch for:</p>
+      <div>
         {CHECK_DESCRIPTIONS.map((c) => (
-          <label key={c.key} className="toggle-row" style={{ cursor: "pointer" }}>
+          <label key={c.key} className="toggle-row" style={{ cursor: "pointer", alignItems: "center", minHeight: "52px", padding: "0.35rem 0" }}>
             <input
               type="checkbox"
               checked={checks[c.key]}
               onChange={(e) => setChecks((prev) => ({ ...prev, [c.key]: e.target.checked }))}
+              style={{ width: "1.35rem", height: "1.35rem", flexShrink: 0 }}
             />
             <span>
               <span className="text-sm" style={{ fontWeight: 600 }}>{c.label}</span>
-              <span className="text-xs muted" style={{ display: "block" }}>{c.detail}</span>
+              <span className="text-xs muted" style={{ display: "block" }}>{SHORT_HINTS[c.key]}</span>
             </span>
           </label>
         ))}
       </div>
       <div className="mt-3 form-stack">
         <div>
-          <label className="label" htmlFor="adv-surfacing">How much should it show you?</label>
+          <label className="label" htmlFor="adv-surfacing">Show me</label>
           <select id="adv-surfacing" className="input" value={surfacing} onChange={(e) => setSurfacing(e.target.value as typeof surfacing)}>
             <option value="important_only">Important things only</option>
             <option value="important_and_savers">Important things + money-savers</option>
             <option value="everything">Everything it notices</option>
           </select>
-          <p className="text-xs muted">Controls what shows in your alerts list. &quot;Important only&quot; hides small stuff; &quot;money-savers&quot; adds flags that could save or make you money.</p>
         </div>
         <div>
           <label className="label" htmlFor="adv-proactiveness">Advisor warnings</label>
@@ -141,7 +150,6 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
             <option value="balanced">Balanced</option>
             <option value="detailed">Tell me everything</option>
           </select>
-          <p className="text-xs muted">How much the Advisor warns you. &quot;Only the important stuff&quot; = rare, serious warnings. &quot;Tell me everything&quot; = it also mentions smaller things it notices.</p>
         </div>
         <div>
           <label className="label" htmlFor="adv-margin">Warn me if profit drops below (%)</label>
@@ -153,15 +161,29 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
             onChange={(e) => setMarginFloor(e.target.value)}
             placeholder="20"
           />
-          <p className="text-xs muted">Margin means what&apos;s left after costs. Example: a $1,000 estimate with $850 in costs leaves 15%. Set this to 20 and the Advisor flags any estimate leaving less than 20% — so you catch thin jobs before they go out. Only checked once costs are logged.</p>
+          <p className="text-xs muted" style={{ marginTop: "0.25rem" }}>Example: $1,000 estimate, $850 costs = 15% profit.</p>
         </div>
       </div>
       <ErrBox error={error} />
-      <div className="mt-3 row-wrap">
-        <PrimaryBtn ariaLabel="Save Advisor settings" disabled={busy} onClick={() => void save(false)}>
+      <div className="mt-3" style={{ display: "grid", gap: "0.65rem" }}>
+        <button
+          type="button"
+          aria-label="Save Advisor settings"
+          disabled={busy}
+          onClick={() => void save(false)}
+          style={{ background: "linear-gradient(180deg, #e0ba45, #b8921f)", border: "1px solid var(--accent-deep)", borderRadius: "999px", padding: "0.95rem 1.4rem", minHeight: "56px", color: "#1a1405", fontSize: "1.05rem", fontWeight: 700, cursor: "pointer", width: "100%" }}
+        >
           {busy ? "Saving…" : "Use these settings"}
-        </PrimaryBtn>
-        <GhostBtn onClick={() => void save(true)}>Skip — use defaults</GhostBtn>
+        </button>
+        <button
+          type="button"
+          aria-label="Skip — use defaults"
+          disabled={busy}
+          onClick={() => void save(true)}
+          style={{ background: "transparent", border: "2px solid var(--accent)", borderRadius: "999px", padding: "0.95rem 1.4rem", minHeight: "56px", color: "var(--text)", fontSize: "1.05rem", fontWeight: 700, cursor: "pointer", width: "100%" }}
+        >
+          Skip — use defaults
+        </button>
       </div>
     </Card>
   );
