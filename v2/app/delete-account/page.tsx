@@ -1,7 +1,7 @@
 export default function DeleteAccountPage() {
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: "40px 20px", fontFamily: "Arial, Helvetica, sans-serif", lineHeight: 1.6 }}>
-      <h1>Delete your FieldNDesk account</h1>
+    <main style={{ maxWidth: 640, margin: "0 auto", padding: "2rem 1rem 4rem", lineHeight: 1.6 }}>
+      <h1 className="page-title">Delete your FieldNDesk account</h1>
       <p>You can delete your account inside FieldNDesk:</p>
       <ol>
         <li>Sign in at fieldndesk.com.</li>
@@ -17,7 +17,7 @@ export default function DeleteAccountPage() {
       <p>
         Some records may be kept where required for billing, security, or legal
         reasons. To request deletion without signing in, email{" "}
-        <a href="mailto:fieldndesk@gmail.com">fieldndesk@gmail.com</a> from your
+        <a href="mailto:support@fieldndesk.com">support@fieldndesk.com</a> from your
         account email address.
       </p>
     </main>

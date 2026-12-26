@@ -54,6 +54,7 @@ export function CustomersView() {
           {showForm ? "Close" : "+ New customer"}
         </PrimaryBtn>
       </div>
+      <p className="page-subtitle">People you work for. Tap a name to see their jobs.</p>
       <ErrBox error={error} />
       {notice && <p className="notice" role="status">{notice}</p>}
       {(showForm || editing) && (

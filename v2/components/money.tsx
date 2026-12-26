@@ -117,6 +117,8 @@ export function MoneyView() {
 
   return (
     <div>
+      <h2 className="page-title" style={{ marginTop: "1rem" }}>Money</h2>
+      <p className="page-subtitle">What&apos;s owed, what&apos;s paid, and what needs chasing.</p>
       <MoneyBoard dash={d} />
 
       <Section title="Follow-ups">

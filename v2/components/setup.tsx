@@ -220,10 +220,13 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
           <h2 className="page-title" style={{ marginTop: "0.25rem" }}>
             {activeSection?.title ?? "Setup"}
           </h2>
-          {activeSection && <p className="muted text-sm">{activeSection.desc}</p>}
+          {activeSection && <p className="page-subtitle">{activeSection.desc}</p>}
         </>
       ) : (
-        <h2 className="page-title center" style={{ marginTop: "0.5rem" }}>Setup</h2>
+        <>
+          <h2 className="page-title" style={{ marginTop: "0.5rem" }}>Setup</h2>
+          <p className="page-subtitle">Pick a section. Everything saves as you go or when you tap Save.</p>
+        </>
       )}
       <ErrBox error={error} />
 

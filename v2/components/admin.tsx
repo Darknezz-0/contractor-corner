@@ -85,10 +85,10 @@ export function AdminView() {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
         <div>
-          <h1 className="font-display" style={{ fontSize: "1.8rem", margin: 0, textTransform: "uppercase" }}>
+          <h1 className="page-title" style={{ marginTop: "1rem" }}>
             Platform Admin
           </h1>
-          <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>
+          <p className="page-subtitle">
             FieldNDesk operations · signed in as {data.adminEmail}
           </p>
         </div>

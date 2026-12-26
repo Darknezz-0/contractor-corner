@@ -67,7 +67,7 @@ export function PricesView() {
   return (
     <div>
       <h2 className="page-title" style={{ marginTop: "1rem" }}>Price book</h2>
-      <p className="mt-1 text-sm muted">
+      <p className="page-subtitle">
         Your standard prices, set once. Saving makes a <strong>new version</strong> — quotes
         already built from an older version keep their original prices.
       </p>
@@ -89,14 +89,17 @@ export function PricesView() {
         </Card>
       ) : (
         <>
-          {notice && <p className="notice">{notice}</p>}
+          {notice && <p className="notice" role="status">{notice}</p>}
           <Card>
             <p className="section-title" style={{ fontSize: "1rem" }}>
               {activeVersion ? `Editing from v${activeVersion.version} (${activeVersion.name})` : "Your first price book"}
             </p>
+            {editorRows.length === 0 && (
+              <p className="mt-2 text-sm muted">No prices yet. Tap “+ Add row” and put in your first one — labor per hour is a good start.</p>
+            )}
             <ul className="list">
               {editorRows.map((r, idx) => (
-                <li key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 76px 92px 104px auto", gap: "0.375rem", alignItems: "end" }}>
+                <li key={idx} className="price-row">
                   <div>
                     <label className="label" htmlFor={`pb-desc-${idx}`}>Item</label>
                     <input id={`pb-desc-${idx}`} className="input" maxLength={300} value={r.description} onChange={(e) => setRow(idx, { description: e.target.value })} placeholder="Labor — per hour" />

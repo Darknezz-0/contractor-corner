@@ -271,6 +271,7 @@ export function JobsView() {
         <h2 className="page-title">Jobs</h2>
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
       </div>
+      <p className="page-subtitle">Every job from lead to paid. Tap a job to open it.</p>
 
       {notice && <p className="notice" role="status">{notice}</p>}
 
