@@ -47,13 +47,21 @@ export function todayStr(): string {
   ).padStart(2, "0")}`;
 }
 
+export const APP_UPDATED_MSG = "The app updated — tap to reload and try again.";
+
+export function isStaleDeployError(msg: string): boolean {
+  return /Server Action .* was not found|Failed to find Server Action|server action.*not found|ChunkLoadError|Loading chunk .* failed|Failed to load resource.*_next/i.test(msg);
+}
+
 export function errText(e: unknown): string {
   const msg = e instanceof Error ? e.message : "";
+  // Stale page after a deploy: the server action id no longer exists.
+  if (isStaleDeployError(msg)) return APP_UPDATED_MSG;
   // Next.js redacts thrown server-action errors in production into raw
   // digest text — never show that (or other framework noise) to users.
   if (
     !msg ||
-    /Server Components render|digest property|omitted in production|Application error|Failed to fetch|NEXT_REDIRECT/i.test(msg)
+    /Server Components render|digest property|omitted in production|Application error|Failed to fetch|NEXT_REDIRECT|nextjs\.org|digest:/i.test(msg)
   ) {
     return "Something went wrong. Please try again.";
   }
@@ -121,4 +129,13 @@ export function scrollPageToTop(from?: HTMLElement | null) {
   } catch {
     // Scrolling is best-effort; a failure here must never break navigation.
   }
+}
+
+/** Sanitize an error string already in hand (e.g. from a server result). */
+export function friendlyErrString(msg: string): string {
+  if (isStaleDeployError(msg)) return APP_UPDATED_MSG;
+  if (/Server Components render|digest property|omitted in production|Application error|nextjs\.org|digest:/i.test(msg)) {
+    return "Something went wrong. Please try again.";
+  }
+  return msg;
 }

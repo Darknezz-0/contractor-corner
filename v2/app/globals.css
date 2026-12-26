@@ -34,7 +34,12 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+html, body { max-width: 100%; }
+body { overflow-x: clip; overflow-wrap: break-word; }
+img, svg, video, canvas { max-width: 100%; }
+input, select, textarea, button { max-width: 100%; }
+p, span, div, li, td, th, a { overflow-wrap: anywhere; }
 body {
   margin: 0;
   background:
@@ -200,14 +205,6 @@ img { max-width: 100%; }
   padding: 0.7rem 1.125rem;
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(201, 162, 39, 0.35);
-}
-/* Shard notch signature — decorative overlay, hit area stays whole. */
-.btn-accent::after {
-  content: ""; position: absolute; top: 0; right: 0;
-  width: 10px; height: 10px;
-  background: var(--bg);
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
-  border-bottom-left-radius: 3px;
 }
 .btn-accent:disabled { opacity: 0.5; }
 .btn-ghost {

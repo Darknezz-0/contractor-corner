@@ -17,3 +17,10 @@ test("errText passes through plain friendly messages", () => {
   assert.equal(errText("nope"), "Something went wrong. Please try again.");
   assert.equal(errText(new Error("")), "Something went wrong. Please try again.");
 });
+
+test("errText maps stale server-action errors to friendly reload message", () => {
+  assert.equal(
+    errText(new Error('Server Action "40fc85c" was not found on the server. Read more: https://nextjs.org/docs/messages/failed-to-find-server-action')),
+    "The app updated — tap to reload and try again.",
+  );
+});

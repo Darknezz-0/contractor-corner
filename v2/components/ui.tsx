@@ -4,7 +4,7 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
+import { APP_UPDATED_MSG, STATUS_DOT, STATUS_LABEL, friendlyErrString } from "@/lib/helpers";
 import type { JobStatus } from "@/lib/types";
 
 // Brand: Rob's gold FieldNDesk logo (Dec 24, 2026) — gold roofline
@@ -67,9 +67,24 @@ export function Card({ children, className = "", style }: { children: ReactNode;
 
 export function ErrBox({ error }: { error: string | null }) {
   if (!error) return null;
+  const friendly = friendlyErrString(error);
+  if (friendly === APP_UPDATED_MSG) {
+    return (
+      <div role="alert" className="err-box" style={{ display: "grid", gap: "0.5rem" }}>
+        <span>{friendly}</span>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          style={{ background: "linear-gradient(180deg, #e0ba45, #b8921f)", border: "1px solid var(--accent-deep)", borderRadius: "999px", padding: "0.7rem 1.2rem", minHeight: "52px", color: "#1a1405", fontWeight: 700, cursor: "pointer" }}
+        >
+          Reload
+        </button>
+      </div>
+    );
+  }
   return (
     <p role="alert" className="err-box">
-      {error}
+      {friendly}
     </p>
   );
 }

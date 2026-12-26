@@ -9,7 +9,7 @@ import { listJobs } from "@/lib/actions/jobs";
 import { getState } from "@/lib/actions/state";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
 import { Card, ErrBox, GhostBtn, PrimaryBtn } from "@/components/ui";
-import { newClientId } from "@/lib/helpers";
+import { errText, newClientId } from "@/lib/helpers";
 import type { Capture } from "@/lib/outbox";
 import type { Customer } from "@/lib/types";
 
@@ -32,7 +32,7 @@ export function CustomersView() {
       await deleteCustomer({ customerId: id });
       void customers.reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+      setError(errText(e));
     } finally {
       setDeletingId(null);
     }
@@ -208,7 +208,7 @@ function CustomerForm({
       });
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+      setError(errText(e));
     } finally {
       setBusy(false);
     }

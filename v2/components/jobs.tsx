@@ -13,7 +13,7 @@ import { listCustomers } from "@/lib/actions/customers";
 import { getState } from "@/lib/actions/state";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
 import { Card, ChecklistBtn, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui";
-import { money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
+import { errText, money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
 import type { Capture } from "@/lib/outbox";
 import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
 
@@ -491,7 +491,7 @@ function JobForm({
       });
       onSaved(r.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+      setError(errText(e));
     } finally {
       setBusy(false);
     }

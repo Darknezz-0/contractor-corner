@@ -20,7 +20,10 @@ export default function ErrorPage({
           keeps happening, sign out and back in.
         </p>
         <div className="mt-3" style={{ display: "grid", gap: "0.75rem" }}>
-          <button type="button" className="btn-accent btn-metal-accent auth-submit" onClick={reset}>
+          <button type="button" className="btn-accent btn-metal-accent auth-submit" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+          <button type="button" className="btn-ghost auth-submit" onClick={reset}>
             Try again
           </button>
           <a href="/sign-in" className="text-sm">

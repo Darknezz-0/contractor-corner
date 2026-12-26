@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Script from "next/script";
+import { StaleGuard } from "@/components/stale-guard";
 
 export const metadata: Metadata = {
   title: "FieldNDesk",
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="google-analytics" strategy="afterInteractive">
           {`window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-YFDN00VLMK');`}
         </Script>
+        <StaleGuard />
         {children}
       </body>
     </html>
