@@ -161,7 +161,7 @@ export async function adminLoginHelp(input: z.infer<typeof loginHelpRequest>) {
   let error: { message: string } | null = null;
   if (args.kind === "password_reset") {
     ({ error } = await supabase.auth.resetPasswordForEmail(args.email, {
-      redirectTo: `${origin}/callback`,
+      redirectTo: `${origin}/callback?next=/reset-password`,
     }));
   } else {
     ({ error } = await supabase.auth.resend({

@@ -8,7 +8,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/callback", "/auth/callback", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/help", "/pricing"];
+const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/callback", "/auth/callback", "/manifest.webmanifest", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/help"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });
@@ -40,7 +40,6 @@ export async function middleware(req: NextRequest) {
   } = await supabase.auth.getUser();
   const path = req.nextUrl.pathname;
   const isPublic =
-    path === "/" ||
     PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`)) ||
     path.startsWith("/api/stripe/webhook");
   if (!user && !isPublic && !path.startsWith("/api/")) {

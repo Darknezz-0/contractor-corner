@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signUp } from "@/lib/actions/auth";
 import { LogoFull } from "@/components/ui";
+import { PasswordField } from "@/components/password-field";
 
 export const dynamic = "force-dynamic";
 
@@ -60,19 +61,14 @@ export default async function SignUpPage({
               placeholder="you@yourbusiness.com"
             />
           </div>
-          <div className="auth-field">
-            <label className="label" htmlFor="password">Password (8+ characters)</label>
-            <input
-              className="input auth-input"
-              id="password"
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              placeholder="Choose a password"
-            />
-          </div>
+          <PasswordField
+            id="password"
+            name="password"
+            label="Password (8+ characters)"
+            autoComplete="new-password"
+            placeholder="Choose a password"
+            minLength={8}
+          />
           <button type="submit" className="btn-accent btn-metal-accent auth-submit">
             Create account
           </button>

@@ -15,6 +15,12 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/env";
+import {
+  RESET_LINK_EXPIRED,
+  RESET_REQUEST_NOTICE,
+  resetErrorMessage,
+  validateNewPassword,
+} from "@/lib/auth/password-reset";
 
 const emailPasswordRequest = z.object({
   email: z.string().email().max(120),
@@ -117,5 +123,69 @@ export async function resendConfirmation(input: { email: string }) {
     `/sign-in?notice=${encodeURIComponent(
       "If that address still needs confirming, a fresh link is on its way — tap the newest one, then sign in. Nothing arrives? It may already be confirmed — just sign in below.",
     )}`,
+  );
+}
+
+/**
+ * Forgot password: emails a one-time reset link via Supabase
+ * (Resend SMTP, support@fieldndesk.com). Anti-enumeration: the same
+ * notice comes back whether or not an account exists, and send
+ * errors are swallowed into that same notice — only a rate limit is
+ * named, since it reveals nothing about the address.
+ * The recovery email template links to /callback?token_hash=…&
+ * type=recovery (works cross-browser, no PKCE verifier needed);
+ * redirectTo covers the PKCE shape if the template ever changes.
+ */
+export async function requestPasswordReset(input: { email: string }) {
+  const email = (input.email ?? "").trim().toLowerCase();
+  if (!z.string().email().max(120).safeParse(email).success) {
+    redirect(
+      `/forgot-password?error=${encodeURIComponent("Enter the email you signed up with.")}`,
+    );
+  }
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${appUrl()}/callback?next=/reset-password`,
+  });
+  if (error && /rate limit|too many/i.test(error.message)) {
+    redirect(
+      `/forgot-password?error=${encodeURIComponent("Too many reset emails just now. Wait a few minutes, then try again — or use the newest link already in your inbox.")}`,
+    );
+  }
+  redirect(`/forgot-password?notice=${encodeURIComponent(RESET_REQUEST_NOTICE)}`);
+}
+
+/**
+ * Sets the new password. Requires the recovery session the reset
+ * link created (via /callback verifyOtp / code exchange). On
+ * success the recovery session is signed out and the user signs in
+ * fresh with the new password.
+ */
+export async function updatePassword(input: {
+  password: string;
+  confirm: string;
+}) {
+  const invalid = validateNewPassword(input.password ?? "", input.confirm ?? "");
+  if (invalid) {
+    redirect(`/reset-password?error=${encodeURIComponent(invalid)}`);
+  }
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    redirect(`/forgot-password?error=${encodeURIComponent(RESET_LINK_EXPIRED)}`);
+  }
+  const { error } = await supabase.auth.updateUser({
+    password: input.password,
+  });
+  if (error) {
+    redirect(
+      `/reset-password?error=${encodeURIComponent(resetErrorMessage(error.message))}`,
+    );
+  }
+  await supabase.auth.signOut();
+  redirect(
+    `/sign-in?notice=${encodeURIComponent("Your password is updated. Sign in with your new password.")}`,
   );
 }

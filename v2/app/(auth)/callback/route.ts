@@ -25,7 +25,11 @@ export async function GET(req: Request) {
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
-  const nextParam = searchParams.get("next") ?? "/jobs";
+  // Recovery links (forgot password) land on the choose-a-new-
+  // password page; the email template carries no next param.
+  const nextParam =
+    searchParams.get("next") ??
+    (type === "recovery" ? "/reset-password" : "/jobs");
   // Only allow same-site relative paths.
   const next = nextParam.startsWith("/") && !nextParam.startsWith("//")
     ? nextParam
@@ -44,6 +48,13 @@ export async function GET(req: Request) {
     // they're verified — let them in. Otherwise friendly notice.
     const { data } = await supabase.auth.getUser();
     if (data.user) return NextResponse.redirect(`${origin}${next}`);
+    if (type === "recovery") {
+      return NextResponse.redirect(
+        `${origin}/forgot-password?error=${encodeURIComponent(
+          "That reset link was already used or has expired. Request a fresh one below — the newest link is the one that works.",
+        )}`,
+      );
+    }
     return NextResponse.redirect(
       `${origin}/sign-in?notice=${encodeURIComponent(
         "That link was already used or expired. If you already confirmed your email, just sign in below.",
@@ -60,6 +71,15 @@ export async function GET(req: Request) {
     // user who just needs to sign in, not a failure.
     const { data } = await supabase.auth.getUser();
     if (data.user) return NextResponse.redirect(`${origin}${next}`);
+    if (next === "/reset-password") {
+      // No session could be made, so the password can't be changed
+      // from this link — send them to request a fresh one.
+      return NextResponse.redirect(
+        `${origin}/forgot-password?error=${encodeURIComponent(
+          "That reset link didn't work in this browser. Request a fresh one below and open it on this device.",
+        )}`,
+      );
+    }
     return NextResponse.redirect(
       `${origin}/sign-in?notice=${encodeURIComponent(VERIFIED_NOTICE)}`,
     );
@@ -68,6 +88,13 @@ export async function GET(req: Request) {
   // Supabase can also land here with error params (expired link).
   const errorCode = searchParams.get("error_code") ?? "";
   if (errorCode.includes("expired") || searchParams.get("error")) {
+    if (next === "/reset-password" || type === "recovery") {
+      return NextResponse.redirect(
+        `${origin}/forgot-password?error=${encodeURIComponent(
+          "That reset link was already used or has expired. Request a fresh one below — the newest link is the one that works.",
+        )}`,
+      );
+    }
     return NextResponse.redirect(
       `${origin}/sign-in?notice=${encodeURIComponent(
         "That confirmation link expired. Sign in if you already confirmed, or use Resend below to get a fresh link.",

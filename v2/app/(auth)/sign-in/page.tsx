@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { resendConfirmation, signIn } from "@/lib/actions/auth";
 import { LogoFull } from "@/components/ui";
+import { PasswordField } from "@/components/password-field";
 
 export const dynamic = "force-dynamic";
 
@@ -48,18 +49,16 @@ export default async function SignInPage({
               placeholder="you@yourbusiness.com"
             />
           </div>
-          <div className="auth-field">
-            <label className="label" htmlFor="password">Password</label>
-            <input
-              className="input auth-input"
-              id="password"
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="Your password"
-            />
-          </div>
+          <PasswordField
+            id="password"
+            name="password"
+            label="Password"
+            autoComplete="current-password"
+            placeholder="Your password"
+          />
+          <p className="auth-forgot">
+            <Link href="/forgot-password">Forgot password?</Link>
+          </p>
           <button type="submit" className="btn-accent btn-metal-accent auth-submit">
             Sign in
           </button>
