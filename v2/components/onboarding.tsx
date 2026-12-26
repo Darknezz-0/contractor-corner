@@ -252,12 +252,15 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
           </form>
         </Card>
       ) : (
-        <div style={{ display: "grid", gap: "1.25rem", marginTop: "1.5rem" }}>
-          <p className="muted" style={{ margin: 0, fontSize: "1.05rem", lineHeight: 1.55 }}>
-            Welcome, <strong style={{ color: "var(--text)" }}>{data.accountName}</strong>.
-            Now connect your account to a business. Everything you see from here on belongs
-            to that business only — other businesses can&apos;t see it, and you can&apos;t see theirs.
-          </p>
+        <div style={{ display: "grid", gap: "1rem", marginTop: "1.25rem" }}>
+          <div className="center">
+            <p style={{ margin: 0, fontSize: "1.25rem", fontWeight: 700 }}>
+              Welcome, {data.accountName}.
+            </p>
+            <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "1rem", lineHeight: 1.45 }}>
+              Let&apos;s connect you to your business.
+            </p>
+          </div>
 
           {data.claimableBusinessName != null && (
             <Card>
@@ -283,36 +286,40 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
 
           {choice === null && (
             <>
-              <p className="section-title" style={{ fontSize: "1.6rem", margin: 0, lineHeight: 1.25 }}>
-                Creating a business, or joining your crew?
-              </p>
+              <h2 className="center" style={{ fontSize: "1.35rem", margin: 0, lineHeight: 1.3, fontWeight: 700 }}>
+                Are you the owner, or joining a crew?
+              </h2>
               <button
                 type="button"
-                aria-label="I'm setting up my business"
+                aria-label="I own the business"
                 onClick={() => setChoice("create")}
-                style={{ textAlign: "left", background: "var(--surface)", border: "2px solid var(--accent)", borderRadius: "var(--radius)", padding: "1.6rem 1.4rem", minHeight: "9.5rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+                style={{ textAlign: "left", background: "linear-gradient(180deg, #e0ba45, #b8921f)", border: "1px solid var(--accent-deep)", borderRadius: "999px", padding: "1rem 1.4rem", minHeight: "64px", color: "#1a1405", cursor: "pointer", width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", boxShadow: "0 4px 14px rgba(201,162,39,0.25)" }}
               >
-                <span className="font-display" style={{ fontSize: "1.65rem", fontWeight: 700, textTransform: "uppercase", lineHeight: 1.2 }}>
-                  I&apos;m setting up my business
+                <span>
+                  <span style={{ display: "block", fontSize: "1.15rem", fontWeight: 700, lineHeight: 1.25 }}>
+                    I own the business
+                  </span>
+                  <span style={{ display: "block", fontSize: "0.9rem", lineHeight: 1.35, opacity: 0.85 }}>
+                    Office: jobs, estimates, money, invite crew
+                  </span>
                 </span>
-                <span className="mt-2 muted" style={{ display: "block", fontSize: "1.05rem", lineHeight: 1.55 }}>
-                  You&apos;re the owner / office. You run the jobs, estimates, invoices and
-                  money — and invite your crew with a code.
-                </span>
+                <span aria-hidden="true" style={{ fontSize: "1.4rem", fontWeight: 700, lineHeight: 1 }}>›</span>
               </button>
               <button
                 type="button"
                 aria-label="I'm joining my crew"
                 onClick={() => setChoice("join")}
-                style={{ textAlign: "left", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1.6rem 1.4rem", minHeight: "9.5rem", color: "var(--text)", cursor: "pointer", width: "100%" }}
+                style={{ textAlign: "left", background: "transparent", border: "2px solid var(--accent)", borderRadius: "999px", padding: "1rem 1.4rem", minHeight: "64px", color: "var(--text)", cursor: "pointer", width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}
               >
-                <span className="font-display" style={{ fontSize: "1.65rem", fontWeight: 700, textTransform: "uppercase", lineHeight: 1.2 }}>
-                  I&apos;m joining my crew
+                <span>
+                  <span style={{ display: "block", fontSize: "1.15rem", fontWeight: 700, lineHeight: 1.25 }}>
+                    I&apos;m joining my crew
+                  </span>
+                  <span className="muted" style={{ display: "block", fontSize: "0.9rem", lineHeight: 1.35 }}>
+                    Field: my jobs, photos, notes — invite code needed
+                  </span>
                 </span>
-                <span className="mt-2 muted" style={{ display: "block", fontSize: "1.05rem", lineHeight: 1.55 }}>
-                  You work in the field. You see your jobs, photos and notes — no money
-                  screens. You&apos;ll need the invite code from your office.
-                </span>
+                <span aria-hidden="true" style={{ fontSize: "1.4rem", fontWeight: 700, lineHeight: 1, color: "var(--accent)" }}>›</span>
               </button>
             </>
           )}
