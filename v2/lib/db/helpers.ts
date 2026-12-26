@@ -688,6 +688,10 @@ export async function countJobsThisMonth(
  * unlimited. Call it immediately before creating the job (and re-count
  * every time — jobs applied earlier in the same sync batch already count).
  */
+/** Typed so actions can RETURN the message (thrown server-action
+ * errors are redacted in production — QA Dec 26, 2026). */
+export class FreeJobLimitError extends Error {}
+
 export async function assertFreeJobLimit(
   sess: Sess,
   client: SupabaseClient,
@@ -696,7 +700,7 @@ export async function assertFreeJobLimit(
   const limit = workspaceFreeJobLimit(sess.workspace);
   const used = await countJobsThisMonth(client, sess.wsId);
   if (used >= limit) {
-    throw new Error(
+    throw new FreeJobLimitError(
       sess.workspace.trial_started_at
         ? `You've used ${used} of ${limit} free jobs this month. Start the subscription in Setup → Billing to add more.`
         : `You've used ${used} of ${limit} free jobs this month. In Setup → Billing you can start two months free — no card required — or subscribe to add more.`,
