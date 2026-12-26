@@ -586,6 +586,10 @@ function JobForm({
         address: payload.address,
         scheduledDate: payload.scheduledDate,
       });
+      if (!r.ok || r.id == null) {
+        setError(r.error ?? "Couldn't save this job. Please try again.");
+        return;
+      }
       onSaved(r.id);
     } catch (e) {
       setError(errText(e));

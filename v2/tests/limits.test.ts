@@ -136,18 +136,18 @@ test("online: saveJob still refuses the sixth job in the month", async () => {
       created_at: new Date().toISOString(),
     });
   }
-  await assert.rejects(
-    () =>
-      saveJob({
-        id: null,
-        customerId,
-        title: "One more",
-        description: "",
-        address: "",
-        scheduledDate: null,
-      }),
-    /5 of 5 free jobs/,
-  );
+  // Refusal is RETURNED with the plain message (QA Dec 26, 2026):
+  // a thrown server-action error is redacted in production.
+  const refused = await saveJob({
+    id: null,
+    customerId,
+    title: "One more",
+    description: "",
+    address: "",
+    scheduledDate: null,
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error ?? "", /5 of 5 free jobs/);
   db.rows("jobs").pop(); // back to 4 used
   const { id } = await saveJob({
     id: null,

@@ -107,15 +107,48 @@ const createInvoiceRequest = z.object({
  * frozen/ledgered at creation, so they count as owed until sent/paid.
  * `paid` is derived from payments (recordPayment/recordRefund), never
  * set by hand.
+ *
+ * Billing never gates invoicing (Chris, Dec 26, 2026): free plan,
+ * free trial, active subscription and past-due alike can invoice —
+ * the only plan limit in the app is how many NEW jobs a free
+ * workspace can create. The one real requirement is a priced,
+ * approved item to invoice, and when that is missing the refusal is
+ * RETURNED with plain next steps, not thrown (Next redacts thrown
+ * server-action errors in production, which left a disabled $0
+ * button looking like a subscription lock).
  */
 export async function createInvoice(input: z.infer<typeof createInvoiceRequest>) {
-  const args = createInvoiceRequest.parse(input);
+  const parsed = createInvoiceRequest.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: "That invoice couldn't be created — reload the job and try again.",
+    };
+  }
+  const args = parsed.data;
   const sess = await requireSess();
   requireOffice(sess);
   const job = await getJobRow(sess, args.jobId);
   const totals = await jobTotals(sess, args.jobId);
   if (totals.quoteCents <= 0) {
-    throw new Error("Add at least one approved line item with a price before invoicing.");
+    const client = await db();
+    const { data: items } = await client
+      .from("line_items")
+      .select("status, unit_price_cents")
+      .eq("job_id", args.jobId)
+      .eq("workspace_id", sess.wsId);
+    const rows = (items ?? []) as { status: string; unit_price_cents: number }[];
+    const drafts = rows.filter((i) => i.status === "draft").length;
+    const approvedUnpriced = rows.filter(
+      (i) => i.status === "approved" && i.unit_price_cents <= 0,
+    ).length;
+    const error =
+      drafts > 0
+        ? `Nothing to invoice yet: ${drafts} draft item${drafts === 1 ? " is" : "s are"} still waiting in the Estimate section — set the price and tap Approve there, or add a priced value under “Add invoice values” below. Drafts don't count toward an invoice. Your trial or subscription isn't blocking this.`
+        : approvedUnpriced > 0
+          ? "Nothing to invoice yet: the approved items on this job are priced at $0 — edit a price in the Estimate section, or add a priced value under “Add invoice values” below. Your trial or subscription isn't blocking this."
+          : "Nothing to invoice yet: add at least one item with a price under “Add invoice values” below (or in the Estimate section), then tap Create invoice. Your trial or subscription isn't blocking this — invoicing works on every plan.";
+    return { ok: false as const, error };
   }
   const number = await nextDocumentNumber(sess, "invoice");
   const client = await db();
@@ -156,7 +189,7 @@ export async function createInvoice(input: z.infer<typeof createInvoiceRequest>)
   if (job.status === "done") {
     await applyStatusTransition(sess, args.jobId, "invoiced");
   }
-  return { invoiceId: row.id, number, totalCents: totals.quoteCents };
+  return { ok: true as const, invoiceId: row.id, number, totalCents: totals.quoteCents };
 }
 
 const updateInvoiceStatusRequest = z.object({

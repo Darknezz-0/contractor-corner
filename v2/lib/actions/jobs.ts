@@ -20,6 +20,7 @@ import {
   applyJobCreate,
   applyStatusTransition,
   assertFreeJobLimit,
+  FreeJobLimitError,
   db,
   dbError,
   getCustomerRow,
@@ -360,15 +361,25 @@ export async function saveJob(input: z.infer<typeof saveJobRequest>) {
       .eq("workspace_id", sess.wsId);
     if (error) throw dbError("Saving the job", error);
     await logEvent(sess, args.id, "edited", "Job details updated");
-    return { id: args.id };
+    return { ok: true as const, id: args.id, error: null };
   }
   // Free-tier limit (shared with the offline sync path — see
   // assertFreeJobLimit): creating a job when the workspace already used
   // its monthly limit is rejected, unless the workspace has an active
-  // subscription. Editing is never limited.
-  await assertFreeJobLimit(sess, client);
+  // subscription. Editing is never limited. The refusal is RETURNED,
+  // not thrown — Next redacts thrown server-action errors in
+  // production, so the billing pointer never reached the phone
+  // (QA Dec 26, 2026; same pattern as deleteCustomer).
+  try {
+    await assertFreeJobLimit(sess, client);
+  } catch (e) {
+    if (e instanceof FreeJobLimitError) {
+      return { ok: false as const, id: null, error: e.message };
+    }
+    throw e;
+  }
   const id = await applyJobCreate(sess, values);
-  return { id };
+  return { ok: true as const, id, error: null };
 }
 
 const changeJobStatusRequest = z.object({
@@ -503,7 +514,14 @@ export async function duplicateJob(input: z.infer<typeof jobIdRequest>) {
   requireOffice(sess);
   const client = await db();
   const job = await getJobRow(sess, args.jobId);
-  await assertFreeJobLimit(sess, client);
+  try {
+    await assertFreeJobLimit(sess, client);
+  } catch (e) {
+    if (e instanceof FreeJobLimitError) {
+      return { ok: false as const, id: null, error: e.message };
+    }
+    throw e;
+  }
   const newId = await applyJobCreate(sess, {
     customerId: job.customer_id,
     title: `${job.title} (copy)`.slice(0, 160),
@@ -534,5 +552,5 @@ export async function duplicateJob(input: z.infer<typeof jobIdRequest>) {
     if (error) throw dbError("Copying the estimate items", error);
   }
   await logEvent(sess, newId, "created", `Duplicated from job #${job.id} (${job.title})`);
-  return { id: newId };
+  return { ok: true as const, id: newId, error: null };
 }

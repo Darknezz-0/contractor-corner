@@ -15,6 +15,8 @@
 
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { FakeDb, createFakeClient } from "./fake-supabase";
 
 const TEST_USER = { id: "test-user-uuid", email: "test@example.com" };
@@ -325,6 +327,7 @@ test("field cannot draft money texts or set line-item prices", async () => {
 test("invoice is born sent; totals agree; paid derived; refund reopens", async () => {
   const { db, jobId } = freshWorld("office");
   const created = await createInvoice({ jobId, dueDate: null });
+  if (!created.ok) assert.fail(created.error);
   const row = db.rows("invoices").find((r) => r.id === created.invoiceId);
   assert.equal(row?.status, "sent");
   assert.ok(row?.issued_date, "issued date set at creation");
@@ -402,4 +405,95 @@ test("legacy draft invoice counts as owed so Money totals agree", async () => {
   const unpaidSum = dash.unpaid.reduce((s, u) => s + u.balanceCents, 0);
   assert.equal(dash.outstandingCents, unpaidSum);
   assert.equal(dash.outstandingCents, 30000 + 12300);
+});
+
+// Chris, Dec 26, 2026: "unable to add any values for an invoice
+// until subscription ends/billing finalized". Root cause was UX,
+// not a billing gate: invoice values only came from approved
+// estimate items and the Create button sat disabled at $0 with no
+// way to add a value from the invoice card. These lock in: every
+// plan can invoice, $0 returns plain next steps (never throws),
+// and the invoice card itself can add values.
+test("invoicing is not billing-gated: free, trial, paid, past-due all invoice", async () => {
+  const variants: Record<string, Record<string, unknown>> = {
+    free: { is_paid: null, subscription_status: null, trial_started_at: null, trial_ends_at: null },
+    trial: {
+      is_paid: null,
+      subscription_status: null,
+      trial_started_at: new Date().toISOString(),
+      trial_ends_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    },
+    trialEnded: {
+      is_paid: null,
+      subscription_status: null,
+      trial_started_at: new Date(Date.now() - 90 * 86_400_000).toISOString(),
+      trial_ends_at: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+    },
+    active: { is_paid: true, subscription_status: "active" },
+    pastDue: { is_paid: null, subscription_status: "past_due" },
+  };
+  for (const [name, fields] of Object.entries(variants)) {
+    const { db, jobId } = freshWorld("office");
+    Object.assign(db.rows("workspaces")[0] as Record<string, unknown>, fields);
+    const created = await createInvoice({ jobId, dueDate: null });
+    assert.equal(created.ok, true, `${name} workspace can invoice`);
+    if (created.ok) assert.equal(created.totalCents, 50000);
+  }
+});
+
+test("createInvoice at $0 returns plain next steps instead of throwing", async () => {
+  // Draft-only: the fix is approve (with a price) or add a value here.
+  const draftWorld = freshWorld("office");
+  for (const item of draftWorld.db.rows("line_items")) {
+    if (item.status === "approved") item.status = "draft";
+  }
+  const draftRefusal = await createInvoice({ jobId: draftWorld.jobId, dueDate: null });
+  assert.equal(draftRefusal.ok, false);
+  if (!draftRefusal.ok) {
+    assert.match(draftRefusal.error, /draft item/);
+    assert.match(draftRefusal.error, /Approve/);
+    assert.match(draftRefusal.error, /isn't blocking/);
+  }
+
+  // Approved but $0-priced.
+  const zeroWorld = freshWorld("office");
+  for (const item of zeroWorld.db.rows("line_items")) {
+    if (item.status === "approved") item.unit_price_cents = 0;
+    if (item.status === "draft") item.status = "approved";
+    if (item.status === "approved") item.unit_price_cents = 0;
+  }
+  const zeroRefusal = await createInvoice({ jobId: zeroWorld.jobId, dueDate: null });
+  assert.equal(zeroRefusal.ok, false);
+  if (!zeroRefusal.ok) assert.match(zeroRefusal.error, /\$0/);
+
+  // No items at all.
+  const emptyWorld = freshWorld("office");
+  emptyWorld.db.rows("line_items").length = 0;
+  const emptyRefusal = await createInvoice({ jobId: emptyWorld.jobId, dueDate: null });
+  assert.equal(emptyRefusal.ok, false);
+  if (!emptyRefusal.ok) {
+    assert.match(emptyRefusal.error, /Add invoice values/);
+    assert.match(emptyRefusal.error, /every plan/);
+  }
+  // None of the refusals created an invoice row beyond the seed.
+  assert.equal(emptyWorld.db.rows("invoices").length, 1);
+});
+
+test("invoice card can add values and explains the $0 state (source)", () => {
+  const src = readFileSync(
+    join(import.meta.dirname, "..", "components", "job-detail.tsx"),
+    "utf8",
+  );
+  assert.match(src, /Add invoice values/);
+  assert.match(src, /doesn&apos;t block invoicing/);
+  assert.match(src, /Not ready to invoice yet/);
+  assert.match(src, /Approve draft items in Estimate/);
+  // No silently disabled dead-end button at $0 any more.
+  assert.doesNotMatch(src, /disabled=\{busy \|\| data\.totals\.quoteCents <= 0\}/);
+  const money = readFileSync(
+    join(import.meta.dirname, "..", "lib", "actions", "money.ts"),
+    "utf8",
+  );
+  assert.match(money, /Billing never gates invoicing/);
+  assert.doesNotMatch(money, /workspaceIsPaid|assertFreeJobLimit/);
 });

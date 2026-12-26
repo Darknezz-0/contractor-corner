@@ -410,7 +410,11 @@ function JobActionsCard({
         <GhostBtn
           ariaLabel="Duplicate this job"
           disabled={busy}
-          onClick={() => void run(() => duplicateJob({ jobId }), (r: { id: number }) => onDuplicated(r.id))}
+          onClick={() => void run(async () => {
+            const r = await duplicateJob({ jobId });
+            if (!r.ok || r.id == null) throw new Error(r.error ?? "Couldn't duplicate this job.");
+            return r;
+          }, (r: { id: number }) => onDuplicated(r.id))}
         >
           {busy ? "Working…" : "Duplicate job"}
         </GhostBtn>
@@ -1096,12 +1100,22 @@ function LineItemForm({
   initial,
   onDone,
   onCancel,
+  title,
+  helper,
+  idPrefix = "li",
+  requirePrice = false,
+  submitLabel,
 }: {
   jobId: number;
   role: Role;
   initial?: LineItem;
   onDone: () => void;
   onCancel?: () => void;
+  title?: string;
+  helper?: string;
+  idPrefix?: string;
+  requirePrice?: boolean;
+  submitLabel?: string;
 }) {
   const [description, setDescription] = useState(initial?.description ?? "");
   const [qty, setQty] = useState(initial ? String(initial.qty) : "1");
@@ -1113,8 +1127,9 @@ function LineItemForm({
   return (
     <Card>
       <p className="section-title" style={{ fontSize: "1rem" }}>
-        {initial ? "Edit line item" : role === "office" ? "Add a line item by hand" : "Add an item by hand"}
+        {title ?? (initial ? "Edit line item" : role === "office" ? "Add a line item by hand" : "Add an item by hand")}
       </p>
+      {helper && <p className="mt-1 text-xs muted">{helper}</p>}
       {role !== "office" && !initial && (
         <p className="mt-1 text-xs muted">
           Only if talking it through missed something — hand-added items go to the office
@@ -1127,6 +1142,10 @@ function LineItemForm({
           e.preventDefault();
           if (!description.trim()) {
             setError("Describe the work or material.");
+            return;
+          }
+          if (requirePrice && (parseDollars(price) ?? 0) <= 0) {
+            setError("Enter a price above $0 — an invoice needs at least one priced value.");
             return;
           }
           setBusy(true);
@@ -1153,23 +1172,23 @@ function LineItemForm({
         }}
       >
         <div>
-          <label className="label" htmlFor={`li-desc-${initial?.id ?? "new"}`}>Description</label>
-          <input id={`li-desc-${initial?.id ?? "new"}`} className="input" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Labor — install bathroom fan (2 hrs)" />
+          <label className="label" htmlFor={`${idPrefix}-desc-${initial?.id ?? "new"}`}>Description</label>
+          <input id={`${idPrefix}-desc-${initial?.id ?? "new"}`} className="input" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Labor — install bathroom fan (2 hrs)" />
         </div>
         <div className="grid-3">
           <div>
-            <label className="label" htmlFor={`li-qty-${initial?.id ?? "new"}`}>Qty</label>
-            <input id={`li-qty-${initial?.id ?? "new"}`} className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <label className="label" htmlFor={`${idPrefix}-qty-${initial?.id ?? "new"}`}>Qty</label>
+            <input id={`${idPrefix}-qty-${initial?.id ?? "new"}`} className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
           </div>
           {role === "office" && (
             <div>
-              <label className="label" htmlFor={`li-price-${initial?.id ?? "new"}`}>Price each ($)</label>
-              <input id={`li-price-${initial?.id ?? "new"}`} className="input" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
+              <label className="label" htmlFor={`${idPrefix}-price-${initial?.id ?? "new"}`}>Price each ($)</label>
+              <input id={`${idPrefix}-price-${initial?.id ?? "new"}`} className="input" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
             </div>
           )}
           <div>
-            <label className="label" htmlFor={`li-kind-${initial?.id ?? "new"}`}>Type</label>
-            <select id={`li-kind-${initial?.id ?? "new"}`} className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <label className="label" htmlFor={`${idPrefix}-kind-${initial?.id ?? "new"}`}>Type</label>
+            <select id={`${idPrefix}-kind-${initial?.id ?? "new"}`} className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <option value="labor">Labor</option>
               <option value="material">Material</option>
               <option value="other">Other</option>
@@ -1178,14 +1197,15 @@ function LineItemForm({
         </div>
         <ErrBox error={error} />
         <div className="row-wrap">
-        <PrimaryBtn submit ariaLabel={initial ? "Save line item changes" : "Add line item"} disabled={busy}>
+        <PrimaryBtn submit ariaLabel={submitLabel ?? (initial ? "Save line item changes" : "Add line item")} disabled={busy}>
           {busy
             ? "Saving…"
-            : initial
-              ? "Save item"
-              : role === "office"
-                ? "Add item"
-                : "Send to office for review"}
+            : (submitLabel ??
+              (initial
+                ? "Save item"
+                : role === "office"
+                  ? "Add item"
+                  : "Send to office for review"))}
         </PrimaryBtn>
         {onCancel && <GhostBtn onClick={onCancel}>Cancel</GhostBtn>}
         </div>
@@ -1550,11 +1570,35 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const drafts = data.lineItems.filter((i) => i.status === "draft");
+  const approved = data.lineItems.filter((i) => i.status === "approved");
+  const approvedUnpriced = approved.filter((i) => i.unitPriceCents <= 0);
+  const ready = data.totals.quoteCents > 0;
+  // Plain reason when there is nothing to invoice yet (Chris,
+  // Dec 26, 2026: a disabled $0 button read as "locked until my
+  // subscription ends"). Billing never gates this — only a priced,
+  // approved item does — so say which one is missing and put the
+  // fix right here instead of a dead end.
+  const notReadyWhy =
+    drafts.length > 0
+      ? `${drafts.length} draft item${drafts.length === 1 ? " is" : "s are"} waiting in the Estimate section — set the price and tap Approve there, or add a priced value right here. Drafts don't count toward an invoice.`
+      : approvedUnpriced.length > 0
+        ? "The approved items on this job are priced at $0 — edit a price in the Estimate section, or add a priced value right here."
+        : "No priced items on this job yet — add the first value right here, or build the estimate above.";
+
   const create = async () => {
+    if (!ready) {
+      setError(`Nothing to invoice yet. ${notReadyWhy}`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await createInvoice({ jobId, dueDate: dueDate || null });
+      const r = await createInvoice({ jobId, dueDate: dueDate || null });
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
       onChange();
     } catch (e) {
       setError(errText(e));
@@ -1577,22 +1621,63 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
     <Section title="Invoices & payments">
       <ErrBox error={error} />
       {data.invoices.length === 0 ? (
-        <Card>
-          <p className="text-sm muted">
-            No invoice yet. An invoice is built from the approved estimate items above (
-            {money(data.totals.quoteCents)} right now). Creating it issues it — lines frozen,
-            counted as owed right away — then mark it overdue if it goes past due.
-          </p>
-          <div className="mt-2 form-row">
-            <div>
-              <label className="label" htmlFor="inv-due">Due date (optional)</label>
-              <input id="inv-due" type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        <>
+          <Card>
+            <p className="text-sm muted">
+              No invoice yet. An invoice is built from this job&apos;s approved, priced items
+              ({money(data.totals.quoteCents)} right now) — add values right here or in the
+              Estimate section above; they&apos;re the same items either way. Creating the
+              invoice issues it — lines frozen, counted as owed right away — then mark it
+              overdue if it goes past due.
+            </p>
+            <p className="mt-1 text-sm">
+              Your free trial, subscription or free plan doesn&apos;t block invoicing — it
+              works on every plan, no need to wait for billing.
+            </p>
+            {!ready && (
+              <p className="mt-1 text-sm" role="status">
+                <strong>Not ready to invoice yet:</strong> {notReadyWhy}
+              </p>
+            )}
+            {drafts.length > 0 && (
+              <div className="mt-2">
+                <GhostBtn
+                  ariaLabel="Jump to the Estimate section to approve draft items"
+                  onClick={() =>
+                    document
+                      .getElementById("jobsec-estimate")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }
+                >
+                  ↑ Approve draft items in Estimate
+                </GhostBtn>
+              </div>
+            )}
+            <div className="mt-2 form-row">
+              <div>
+                <label className="label" htmlFor="inv-due">Due date (optional)</label>
+                <input id="inv-due" type="date" className="input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </div>
+              <PrimaryBtn ariaLabel="Create invoice from approved line items" disabled={busy} onClick={() => void create()}>
+                {busy
+                  ? "Creating…"
+                  : ready
+                    ? `Create invoice (${money(data.totals.quoteCents)})`
+                    : "Create invoice"}
+              </PrimaryBtn>
             </div>
-            <PrimaryBtn ariaLabel="Create invoice from approved line items" disabled={busy || data.totals.quoteCents <= 0} onClick={() => void create()}>
-              {busy ? "Creating…" : "Create invoice"}
-            </PrimaryBtn>
-          </div>
-        </Card>
+          </Card>
+          <LineItemForm
+            jobId={jobId}
+            role="office"
+            idPrefix="inv-li"
+            requirePrice
+            title="Add invoice values"
+            helper="Type the work and its price, tap Add value — it counts toward the invoice total above straight away (and shows in the Estimate section too). Add as many lines as you need, then tap Create invoice."
+            submitLabel="Add value"
+            onDone={onChange}
+          />
+        </>
       ) : (
         <ul className="list">
           {data.invoices.map((inv) => {
@@ -1661,6 +1746,13 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
             );
           })}
         </ul>
+      )}
+      {data.invoices.length > 0 && (
+        <p className="mt-2 text-xs muted">
+          An issued invoice is frozen — adding or editing estimate items won&apos;t change
+          it. Record payments and refunds on the invoice above. Extra work after invoicing
+          goes on a new job so its invoice stays separate and clean.
+        </p>
       )}
     </Section>
   );
@@ -2044,7 +2136,8 @@ function EditJobSection({ data, onChange }: { data: JobDetailData; onChange: () 
             setBusy(true);
             setError(null);
             saveJob({ id: data.job.id, customerId, title, description, address, scheduledDate: scheduledDate || null })
-              .then(() => {
+              .then((r) => {
+                if (!r.ok) throw new Error(r.error ?? "Couldn't save this job.");
                 setOpen(false);
                 onChange();
               })
