@@ -1,13 +1,25 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/db/helpers";
+import { cronAuthDecision } from "@/lib/ops-core";
+import { isPlatformAdminSession } from "@/lib/platform-admin";
 
 // Daily trial reminders (14 / 3 / 0 days left). Sends via Resend when
-// RESEND_API_KEY is set; no-ops cleanly until then. Protected by
-// CRON_SECRET when set (Vercel Cron sends it as Bearer).
+// RESEND_API_KEY is set; no-ops cleanly until then. Auth fails closed
+// (Dec 26, 2026): CRON_SECRET Bearer when set (Vercel Cron sends it),
+// otherwise signed-in platform admin only — never publicly triggerable
+// while CRON_SECRET is missing in Vercel.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const decision = cronAuthDecision({
+    secret,
+    authorization: req.headers.get("authorization"),
+    isAdmin: secret ? false : await isPlatformAdminSession(),
+  });
+  if (!decision.ok) {
+    return NextResponse.json(
+      { error: decision.reason },
+      { status: decision.reason === "cron_secret_not_set" ? 503 : 401 },
+    );
   }
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return NextResponse.json({ sent: 0, reason: "resend_not_configured" });

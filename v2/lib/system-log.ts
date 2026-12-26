@@ -11,6 +11,7 @@ import {
   type SystemEventType,
   type SystemLogLevel,
 } from "@/lib/system-log-core";
+import { maybeSendErrorAlert } from "@/lib/error-alert";
 
 export async function logSystemEvent(event: {
   type: SystemEventType;
@@ -33,6 +34,10 @@ export async function logSystemEvent(event: {
     });
   } catch (e) {
     console.error("[system-log] insert failed:", e instanceof Error ? e.message : e);
+  }
+  // Error-level events also email Rob (rate-limited to 1/hour inside).
+  if ((event.level ?? "info") === "error") {
+    await maybeSendErrorAlert({ type: event.type, message: event.message });
   }
 }
 
