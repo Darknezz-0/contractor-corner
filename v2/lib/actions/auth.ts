@@ -73,7 +73,7 @@ export async function signUp(input: z.infer<typeof emailPasswordRequest>) {
   if (!data.session) {
     redirect(
       `/sign-in?notice=${encodeURIComponent(
-        "Account created. We sent a confirmation email — tap the link in it, then sign in here.",
+        "If that email is new, we sent a confirmation link — tap it, then sign in here. No email after a few minutes (check spam)? That address may already have an account — sign in below instead.",
       )}`,
     );
   }
@@ -115,7 +115,7 @@ export async function resendConfirmation(input: { email: string }) {
   if (error) fail("/sign-in", error.message);
   redirect(
     `/sign-in?notice=${encodeURIComponent(
-      "Confirmation email sent again — tap the link in the newest one, then sign in.",
+      "If that address still needs confirming, a fresh link is on its way — tap the newest one, then sign in. Nothing arrives? It may already be confirmed — just sign in below.",
     )}`,
   );
 }
