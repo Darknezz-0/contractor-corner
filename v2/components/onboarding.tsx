@@ -227,50 +227,78 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   if (data.stage === "ready" && !createdCode && !joined) return null; // redirecting to /jobs
 
   if (createdCode) {
+    // Solo picked no crew (Chris/Rob, Dec 26, 2026): don't lead
+    // with "Invite your crew" when team invites are off. Solo gets
+    // customer -> job -> price book, plus where the one-tap team
+    // switch lives if they hire help later.
+    const solo = businessSize === "solo";
     return (
       <div className="onboarding-wrap">
         <LogoFull />
         <Card>
           <h2 className="section-title" style={{ fontSize: "1.25rem" }}>You&apos;re set up — next steps</h2>
           <p className="mt-1 text-sm muted">
-            You&apos;re the office: jobs, estimates, invoices and money are yours. Three quick
-            things, in any order:
+            {solo
+              ? "You're set up Solo — just you, no crew invites to send. Three quick things, in any order:"
+              : "You're the office: jobs, estimates, invoices and money are yours. Three quick things, in any order:"}
           </p>
           <div className="mt-3 form-stack">
-            <div>
-              <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Invite your crew</p>
-              <p className="mt-1 text-sm muted">
-                They sign up, tap “I&apos;m joining my crew”, and enter this code. They see
-                their jobs only — never the money.
-              </p>
-              <p className="mt-2"><span className="invite-code">{createdCode}</span></p>
-              <div className="mt-2 row-wrap">
-                <GhostBtn
-                  ariaLabel="Copy invite code"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(createdCode).then(() => setCopied(true)).catch(() => undefined);
-                  }}
-                >
-                  {copied ? "Copied ✓" : "Copy code"}
-                </GhostBtn>
-                {typeof navigator !== "undefined" && "share" in navigator && (
-                  <GhostBtn
-                    ariaLabel="Share invite code"
-                    onClick={() => void navigator.share({ text: `Join our crew on FieldNDesk — invite code ${createdCode}` }).catch(() => undefined)}
-                  >
-                    Share code
-                  </GhostBtn>
-                )}
-              </div>
-            </div>
-            <div>
-              <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Create your first job</p>
-              <p className="mt-1 text-sm muted">A lead is just a name, a job, and an address.</p>
-            </div>
+            {solo ? (
+              <>
+                <div>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Add your first customer</p>
+                  <p className="mt-1 text-sm muted">Every job belongs to a customer — add them in the Customers tab.</p>
+                </div>
+                <div>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Create your first job</p>
+                  <p className="mt-1 text-sm muted">A lead is just a name, a job, and an address.</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Invite your crew</p>
+                  <p className="mt-1 text-sm muted">
+                    They sign up, tap “I&apos;m joining my crew”, and enter this code. They see
+                    their jobs only — never the money.
+                  </p>
+                  <p className="mt-2"><span className="invite-code">{createdCode}</span></p>
+                  <div className="mt-2 row-wrap">
+                    <GhostBtn
+                      ariaLabel="Copy invite code"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(createdCode).then(() => setCopied(true)).catch(() => undefined);
+                      }}
+                    >
+                      {copied ? "Copied ✓" : "Copy code"}
+                    </GhostBtn>
+                    {typeof navigator !== "undefined" && "share" in navigator && (
+                      <GhostBtn
+                        ariaLabel="Share invite code"
+                        onClick={() => void navigator.share({ text: `Join our crew on FieldNDesk — invite code ${createdCode}` }).catch(() => undefined)}
+                      >
+                        Share code
+                      </GhostBtn>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Create your first job</p>
+                  <p className="mt-1 text-sm muted">A lead is just a name, a job, and an address.</p>
+                </div>
+              </>
+            )}
             <div>
               <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>3. Check your starter price book</p>
               <p className="mt-1 text-sm muted">Example prices for your trade are in Prices — edit them to yours.</p>
             </div>
+            {solo && (
+              <p className="text-sm muted" style={{ margin: 0 }}>
+                Hire help later? Setup → Team &amp; invite code turns team invites on
+                in one tap — helpers see only their jobs, never the money, and it
+                doesn&apos;t change the price.
+              </p>
+            )}
             <PrimaryBtn ariaLabel="Go to my jobs" onClick={() => { window.location.href = "/onboarding?advisor=1"; }}>
               Continue
             </PrimaryBtn>

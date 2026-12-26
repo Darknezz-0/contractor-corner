@@ -121,6 +121,34 @@ export function presetForSize(size: BusinessSize): WorkspaceFeatures {
   return { ...ALL_ON };
 }
 
+/**
+ * One-tap Solo → team switch (Chris/Rob, Dec 26, 2026): a solo owner
+ * who hires help turns team invites on without hunting through
+ * Setup → Features. Team + approvals come on (the small-team preset's
+ * two solo-off switches); every other toggle the owner picked stays
+ * exactly as it was. Pair with businessSize "small_team" when saving
+ * so the size label matches the screens again.
+ */
+export function withTeamEnabled(features: WorkspaceFeatures): WorkspaceFeatures {
+  return { ...features, team: true, approvals: true };
+}
+
+// --- Getting Started checklist -------------------------------------------
+// The checklist must match the preset the owner actually picked
+// (Chris/Rob, Dec 26, 2026): Solo hides team invites, so telling a
+// solo owner to "Add a teammate" is a dead end — the invite code
+// isn't even on screen. Keyed off the team FEATURE (the real gate),
+// not the size label, so a solo owner who turned team on by hand
+// gets the teammate step back.
+
+export type ChecklistStepKey = "name" | "teammate" | "customer" | "job";
+
+export function gettingStartedStepKeys(teamEnabled: boolean): ChecklistStepKey[] {
+  return teamEnabled
+    ? ["name", "teammate", "customer"]
+    : ["name", "customer", "job"];
+}
+
 export function isBusinessSize(v: unknown): v is BusinessSize {
   return v === "solo" || v === "small_team" || v === "company";
 }

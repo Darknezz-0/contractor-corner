@@ -10,7 +10,8 @@ import { useRouter } from "next/navigation";
 import { getDashboard } from "@/lib/actions/dashboard";
 import { listJobs, saveJob } from "@/lib/actions/jobs";
 import { listCustomers } from "@/lib/actions/customers";
-import { getState } from "@/lib/actions/state";
+import { getState, updateFeatures } from "@/lib/actions/state";
+import { gettingStartedStepKeys, withTeamEnabled, type ChecklistStepKey } from "@/lib/features";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
 import { Card, ChecklistBtn, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui";
 import { errText, money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
@@ -123,40 +124,82 @@ export function PipelineBoard({
 function GettingStarted({
   state,
   customerCount,
+  jobCount,
   onGoTab,
+  onNewJob,
 }: {
   state: State | undefined;
   customerCount: number;
+  jobCount: number;
   onGoTab: (href: string) => void;
+  onNewJob: () => void;
 }) {
   const [dismissed, setDismissed] = useState(
     () => typeof localStorage !== "undefined" && localStorage.getItem("cc-checklist-dismissed") === "1",
   );
-  const steps: { label: string; hint: string; done: boolean; action: string; go: () => void }[] = [
-    {
+  const [teamBusy, setTeamBusy] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  // Solo (team feature off) must never be told to add a teammate —
+  // the invite code is hidden, so that step was a dead end
+  // (Chris/Rob, Dec 26, 2026). Solo gets customer + first job
+  // instead, plus an optional one-tap switch to a team below.
+  const teamEnabled = state?.features.team ?? false;
+  const allSteps: Record<
+    ChecklistStepKey,
+    { label: string; hint: string; done: boolean; action: string; go: () => void }
+  > = {
+    name: {
       label: "Name your business",
       hint: "Shows at the top of the app and on customer texts.",
       done: Boolean(state?.businessName?.trim()),
       action: "Open Setup",
-      go: () => onGoTab("/setup"),
+      go: () => onGoTab("/setup/account"),
     },
-    {
+    teammate: {
       label: "Add a teammate",
       hint: "Field and office share the same jobs. Teammates join with your invite code in Setup.",
       done: (state?.members.length ?? 0) > 1,
-      action: "Open Setup",
-      go: () => onGoTab("/setup"),
+      action: "Invite code",
+      go: () => onGoTab("/setup/team"),
     },
-    {
+    customer: {
       label: "Add your first customer",
       hint: "Every job belongs to a customer.",
       done: customerCount > 0,
       action: "Add customer",
       go: () => onGoTab("/customers"),
     },
-  ];
+    job: {
+      label: "Create your first job",
+      hint: "A lead is just a name, a job, and an address — tap \u201C+ New job\u201D below.",
+      done: jobCount > 0,
+      action: "New job",
+      go: onNewJob,
+    },
+  };
+  const steps = gettingStartedStepKeys(teamEnabled).map((k) => allSteps[k]);
   const doneCount = steps.filter((s) => s.done).length;
   if (dismissed || doneCount === steps.length) return null;
+
+  // One tap from Solo to Small team: team invites + approvals on,
+  // every other setting left alone, then straight to the invite
+  // code. Price doesn't change; switch back in Setup > Features.
+  const enableTeam = async () => {
+    if (!state) return;
+    setTeamBusy(true);
+    setTeamError(null);
+    try {
+      await updateFeatures({
+        features: withTeamEnabled(state.features),
+        businessSize: "small_team",
+      });
+      onGoTab("/setup/team");
+    } catch (e) {
+      setTeamError(errText(e));
+      setTeamBusy(false);
+    }
+  };
+
   return (
     <Card>
       <div className="row-between">
@@ -195,6 +238,31 @@ function GettingStarted({
           </li>
         ))}
       </ul>
+      {!teamEnabled && (
+        <div className="mt-2">
+          <p className="text-xs muted" style={{ margin: 0 }}>
+            You&apos;re set up Solo, so no teammate is needed. Hiring help? One tap
+            switches you to Small team and shows your invite code — helpers join as
+            Field, see only their jobs, and never see the money. It doesn&apos;t
+            change the price, and you can switch back anytime in Setup → Features.
+          </p>
+          {state?.role === "office" ? (
+            <div className="mt-2">
+              <ChecklistBtn
+                ariaLabel="Add a teammate — turn on team invites"
+                onClick={() => void enableTeam()}
+              >
+                {teamBusy ? "Turning on team…" : "Add a teammate"}
+              </ChecklistBtn>
+            </div>
+          ) : (
+            <p className="mt-1 text-xs muted" style={{ margin: 0 }}>
+              The office can turn team invites on in Setup → Team &amp; invite code.
+            </p>
+          )}
+          <ErrBox error={teamError} />
+        </div>
+      )}
     </Card>
   );
 }
@@ -273,7 +341,9 @@ export function JobsView() {
       <GettingStarted
         state={state}
         customerCount={(customers.data?.customers.length ?? 0) + queuedCustomers.length}
+        jobCount={(jobs.data?.jobs.length ?? 0) + queuedJobs.length}
         onGoTab={(href) => router.push(href)}
+        onNewJob={() => setShowForm(true)}
       />
 
       <div className="page-head">
