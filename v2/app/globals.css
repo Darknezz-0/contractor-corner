@@ -515,13 +515,19 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   .auth-card { padding: 1.75rem 2rem 2rem; }
 }
 
-/* --- Setup groups --- */
-.setup-jump { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.75rem; }
-.setup-group { scroll-margin-top: 4.5rem; border-top: 1px solid var(--border); padding-top: 0.75rem; }
-.setup-group-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem;
-  width: 100%; text-align: left; background: none; border: none; color: var(--text);
-  cursor: pointer; padding: 0.25rem 0;
+/* --- Setup menu + section pages (Rob, Dec 26, 2026) --- */
+.setup-menu { margin-top: 0.75rem; }
+.setup-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  width: 100%; max-width: 100%; min-height: 4rem; box-sizing: border-box;
+  text-align: left; text-decoration: none; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.75rem 1rem;
 }
-.setup-group-chevron { font-size: 1.25rem; color: var(--accent); line-height: 1.4; }
-.setup-group-body { margin-top: 0.5rem; }
+.setup-menu-item:hover, .setup-menu-item:focus-visible { border-color: var(--accent); }
+.setup-menu-chevron { font-size: 1.5rem; color: var(--accent); line-height: 1; flex: none; }
+.setup-back {
+  display: inline-flex; align-items: center; min-height: 3.25rem;
+  font-weight: 600; text-decoration: none; color: var(--accent-bright);
+}
+.setup-back:hover, .setup-back:focus-visible { text-decoration: underline; }

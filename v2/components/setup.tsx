@@ -6,6 +6,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { SupportChat } from "@/components/support-chat";
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
@@ -28,7 +29,20 @@ import {
   SIZE_OPTIONS,
 } from "@/lib/features";
 
-export function SetupView() {
+export type SetupSectionId =
+  | "account" | "features" | "team" | "advisor" | "billing" | "data" | "help";
+
+const SETUP_SECTIONS: { id: SetupSectionId; title: string; desc: string }[] = [
+  { id: "account", title: "Account & business", desc: "Who you are, your business name and trade." },
+  { id: "features", title: "Features", desc: "Turn parts of the app on or off to fit your business." },
+  { id: "team", title: "Team & invite code", desc: "Who can get in, and the code they join with." },
+  { id: "advisor", title: "Advisor", desc: "What the Advisor watches for, and its alerts for you to answer." },
+  { id: "billing", title: "Billing", desc: "Your FieldNDesk subscription and plan." },
+  { id: "data", title: "Data & sync", desc: "Offline captures waiting to sync, conflicts, and connected services." },
+  { id: "help", title: "Help", desc: "How FieldNDesk works, in plain words." },
+];
+
+export function SetupView({ section }: { section?: SetupSectionId }) {
   const router = useRouter();
   const { pendingCount, syncNow, syncing, lastSyncError } = useOutbox();
   const stateLoad = useLoad(() => getState());
@@ -54,15 +68,15 @@ export function SetupView() {
   }, [formInit, state]);
 
   const isOffice = state?.role === "office";
-  const groups = [
-    { id: "account", label: "Account" },
-    { id: "features", label: "Features" },
-    ...(state?.features.team ? [{ id: "team", label: "Team" }] : []),
-    ...(state?.features.advisorAlerts ? [{ id: "advisor", label: "Advisor" }] : []),
-    ...(isOffice ? [{ id: "billing", label: "Billing" }] : []),
-    { id: "data", label: "Data & sync" },
-    { id: "help", label: "Help" },
-  ];
+  const visibleSections = SETUP_SECTIONS.filter((sec) => {
+    if (sec.id === "team") return !!state?.features.team;
+    if (sec.id === "advisor") return !!state?.features.advisorAlerts;
+    if (sec.id === "billing") return isOffice;
+    return true;
+  });
+  const activeSection = section
+    ? visibleSections.find((sec) => sec.id === section)
+    : undefined;
 
   const saveWs = async () => {
     setError(null);
@@ -123,36 +137,34 @@ export function SetupView() {
     }
   };
 
-  // Collapsible groups: first open, rest closed; jump chips expand + scroll.
-  const [open, setOpen] = useState<Record<string, boolean>>({ account: true });
-  const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
-  const jumpTo = (id: string) => {
-    setOpen((o) => ({ ...o, [id]: true }));
-    requestAnimationFrame(() =>
-      document.getElementById(`setup-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    );
-  };
-  // Deep links (#sync, #sync-conflicts, #billing, #help) open the
-  // matching group, then scroll to it.
+  // Legacy deep links from the one-page Setup (#billing, #help,
+  // #sync, #sync-conflicts) and Stripe returns (?billing=...) land
+  // on the matching section page now.
   useEffect(() => {
-    if (typeof window !== "undefined" && (window.location.hash === "#billing" || window.location.hash === "#help")) {
-      const id = window.location.hash.slice(1);
-      setOpen((o) => ({ ...o, [id]: true }));
-      const t = setTimeout(
-        () => document.getElementById(`setup-${id}`)?.scrollIntoView({ block: "start" }),
-        150,
-      );
-      return () => clearTimeout(t);
+    if (section || typeof window === "undefined") return;
+    const hash = window.location.hash;
+    const billingParam = new URLSearchParams(window.location.search).get("billing");
+    if (billingParam) {
+      router.replace(`/setup/billing?billing=${encodeURIComponent(billingParam)}`);
+    } else if (hash === "#billing" || hash === "#help" || hash === "#account" ||
+               hash === "#features" || hash === "#team" || hash === "#advisor") {
+      router.replace(`/setup/${hash.slice(1)}`);
+    } else if (hash.startsWith("#sync")) {
+      router.replace(`/setup/data${hash}`);
     }
-    if (typeof window !== "undefined" && window.location.hash.startsWith("#sync")) {
-      setOpen((o) => ({ ...o, data: true }));
-      const t = setTimeout(
-        () => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" }),
-        150,
-      );
-      return () => clearTimeout(t);
-    }
-  }, []);
+  }, [section, router]);
+
+  // On Data & sync, honor #sync / #sync-conflicts anchors.
+  useEffect(() => {
+    if (section !== "data" || typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash.startsWith("#sync")) return;
+    const t = setTimeout(
+      () => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }),
+      150,
+    );
+    return () => clearTimeout(t);
+  }, [section]);
 
   const providerRows: { label: string; value: string; note: string }[] = state
     ? [
@@ -200,18 +212,51 @@ export function SetupView() {
       <div className="mt-4" style={{ display: "flex", justifyContent: "center" }}>
         <CCMark size={54} />
       </div>
-      <h2 className="page-title center" style={{ marginTop: "0.5rem" }}>Setup</h2>
+      {section ? (
+        <>
+          <Link href="/setup" className="setup-back" aria-label="Back to Setup menu">
+            ← Setup
+          </Link>
+          <h2 className="page-title" style={{ marginTop: "0.25rem" }}>
+            {activeSection?.title ?? "Setup"}
+          </h2>
+          {activeSection && <p className="muted text-sm">{activeSection.desc}</p>}
+        </>
+      ) : (
+        <h2 className="page-title center" style={{ marginTop: "0.5rem" }}>Setup</h2>
+      )}
       <ErrBox error={error} />
 
-      <nav className="setup-jump" aria-label="Jump to a Setup section">
-        {groups.map((g) => (
-          <button key={g.id} type="button" className="filter-btn" aria-pressed={!!open[g.id]} onClick={() => jumpTo(g.id)}>
-            {g.label}
-          </button>
-        ))}
-      </nav>
+      {!section && (
+        <nav aria-label="Setup sections">
+          <ul className="list setup-menu">
+            {visibleSections.map((sec) => (
+              <li key={sec.id}>
+                <Link href={`/setup/${sec.id}`} className="setup-menu-item">
+                  <span>
+                    <span className="section-title" style={{ display: "block" }}>{sec.title}</span>
+                    <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>{sec.desc}</span>
+                  </span>
+                  <span aria-hidden className="setup-menu-chevron">›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
-      <SetupGroup id="account" title="Account & business" desc="Who you are, your business name and trade." open={!!open.account} onToggle={() => toggle("account")}>
+      {section && !activeSection && (
+        <Card>
+          <p className="text-sm" style={{ margin: 0 }}>
+            This part of Setup isn&apos;t available for your account.
+          </p>
+          <div className="mt-2">
+            <Link href="/setup" className="setup-back">← Back to Setup</Link>
+          </div>
+        </Card>
+      )}
+
+      {section === "account" && (<>
         <p className="section-title" style={{ fontSize: "1rem" }}>Your account</p>
         <Card>
           <p className="text-sm" style={{ margin: 0 }}>
@@ -260,9 +305,9 @@ export function SetupView() {
             </p>
           )}
         </Card>
-      </SetupGroup>
+      </>)}
 
-      <SetupGroup id="features" title="Features" desc="Turn parts of the app on or off to fit your business." open={!!open.features} onToggle={() => toggle("features")}>
+      {section === "features" && (<>
         <FeaturesSection
           features={state.features}
           businessSize={state.businessSize}
@@ -270,10 +315,9 @@ export function SetupView() {
           onSaved={() => void stateLoad.reload()}
           onError={setError}
         />
-      </SetupGroup>
+      </>)}
 
-      {state.features.team && (
-      <SetupGroup id="team" title="Team & invite code" desc="Who can get in, and the code they join with." open={!!open.team} onToggle={() => toggle("team")}>
+      {section === "team" && state.features.team && (<>
         <p className="mb-2 text-sm muted">
           Only people with an account in this business can see its jobs. A teammate opens the
           app, makes their account, and joins with the invite code — they never see another
@@ -345,28 +389,26 @@ export function SetupView() {
             </li>
           ))}
         </ul>
-      </SetupGroup>
-      )}
+      </>)}
 
-      {state.features.advisorAlerts && (
-      <SetupGroup id="advisor" title="Advisor" desc="What the Advisor watches for, and its alerts for you to answer." open={!!open.advisor} onToggle={() => toggle("advisor")}>
+
+      {section === "advisor" && state.features.advisorAlerts && (<>
           <p className="section-title" style={{ fontSize: "1rem", marginTop: "0.75rem" }}>Advisor settings</p>
           <AdvisorPreferencesSection isOffice={isOffice} />
           <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>Advisor alerts</p>
           <p className="text-sm muted">Things the Advisor flagged for a human to answer. Answering one keeps you right here.</p>
           <AdvisorAlertsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
 
-      </SetupGroup>
-      )}
+      </>)}
 
-      {isOffice && (
-      <SetupGroup id="billing" title="Billing" desc="Your FieldNDesk subscription and plan." open={!!open.billing} onToggle={() => toggle("billing")}>
+
+      {section === "billing" && isOffice && (<>
           <BillingSection />
 
-      </SetupGroup>
-      )}
+      </>)}
 
-      <SetupGroup id="data" title="Data & sync" desc="Offline captures waiting to sync, conflicts, and connected services." open={!!open.data} onToggle={() => toggle("data")}>
+
+      {section === "data" && (<>
         <div id="sync" style={{ scrollMarginTop: "6rem" }}>
         <p className="section-title" style={{ fontSize: "1rem" }}>Sync — offline field captures</p>
         <Card>
@@ -425,13 +467,13 @@ export function SetupView() {
           Built so each service can be swapped later (different storage, card payments, real
           texting) without rebuilding the app or moving your data.
         </p>
-      </SetupGroup>
+      </>)}
 
-      <SetupGroup id="help" title="Help" desc="How FieldNDesk works, in plain words." open={!!open.help} onToggle={() => toggle("help")}>
+      {section === "help" && (<>
         <HelpSection isOffice={isOffice} businessName={state?.businessName ?? ""} accountEmail={state?.accountEmail ?? ""} />
-      </SetupGroup>
+      </>)}
 
-      {isOffice && (
+      {section === "data" && isOffice && (
         <Section title="Download my data">
           <Card>
             <p className="text-sm" style={{ margin: 0 }}>
@@ -449,6 +491,7 @@ export function SetupView() {
         </Section>
       )}
 
+      {section === "account" && (
       <Section title="Sign out">
         <Card>
           <p className="text-sm" style={{ margin: 0 }}>
@@ -462,6 +505,7 @@ export function SetupView() {
           </div>
         </Card>
       </Section>
+      )}
     </div>
   );
 }
@@ -508,7 +552,7 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
       lines: [
         "Something look wrong? Red text means something failed or needs fixing; green means it saved or worked. Amber means waiting or needs a look, not an error.",
         isOffice
-          ? "Your data is yours: Setup \u2192 Download my data exports customers, jobs and the money ledger as spreadsheets any time."
+          ? "Your data is yours: Setup \u2192 Data & sync \u2192 Download my data exports customers, jobs and the money ledger as spreadsheets any time."
           : "Questions about pay, prices or a job's money go to your office — field accounts don't show money on purpose.",
         "Still stuck? Use the support chat below — quick answers first, and Talk to a person if it can't help. Tell us what screen you were on and what you tapped; that makes the fix fast.",
       ],
@@ -533,26 +577,6 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
         </div>
       ))}
     </div>
-  );
-}
-
-function SetupGroup({
-  id, title, desc, open, onToggle, children,
-}: {
-  id: string; title: string; desc: string; open: boolean;
-  onToggle: () => void; children: React.ReactNode;
-}) {
-  return (
-    <section className="section setup-group" id={`setup-${id}`}>
-      <button type="button" className="setup-group-head" aria-expanded={open} onClick={onToggle}>
-        <span>
-          <span className="section-title" style={{ display: "block" }}>{title}</span>
-          <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>{desc}</span>
-        </span>
-        <span aria-hidden className="setup-group-chevron">{open ? "▾" : "▸"}</span>
-      </button>
-      {open && <div className="setup-group-body">{children}</div>}
-    </section>
   );
 }
 

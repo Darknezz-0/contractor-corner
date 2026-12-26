@@ -182,8 +182,8 @@ export async function createCheckoutSession(args: {
     client_reference_id: String(args.workspaceId),
     customer: customerId,
     line_items: [{ price: price.id, quantity: 1 }],
-    success_url: `${appUrl()}/setup?billing=success`,
-    cancel_url: `${appUrl()}/setup?billing=cancelled`,
+    success_url: `${appUrl()}/setup/billing?billing=success`,
+    cancel_url: `${appUrl()}/setup/billing?billing=cancelled`,
     metadata: { workspace_id: String(args.workspaceId), plan: args.plan ?? "monthly" },
     ...(trial ? { expires_at: trial.expiresAtSeconds } : {}),
     subscription_data: {
@@ -205,7 +205,7 @@ export async function createPortalSession(args: {
   }
   const session = await stripe.billingPortal.sessions.create({
     customer: sub.stripeCustomerId,
-    return_url: `${appUrl()}/setup`,
+    return_url: `${appUrl()}/setup/billing`,
   });
   return { url: session.url };
 }

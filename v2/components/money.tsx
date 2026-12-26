@@ -144,7 +144,7 @@ export function MoneyView() {
                   )}
                   {f.kind === "sync_conflict" && (
                     <div className="mt-2">
-                      <GhostBtn ariaLabel="Open sync conflicts in Setup" onClick={() => router.push("/setup#sync-conflicts")}>
+                      <GhostBtn ariaLabel="Open sync conflicts in Setup" onClick={() => router.push("/setup/data#sync-conflicts")}>
                         Review in Setup →
                       </GhostBtn>
                     </div>

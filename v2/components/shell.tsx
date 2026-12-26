@@ -29,7 +29,7 @@ const TABS: {
   { href: "/customers", label: "Customers", match: (p) => p === "/customers" },
   { href: "/money", label: "Money", officeOnly: true, feature: "moneyView", match: (p) => p === "/money" },
   { href: "/prices", label: "Prices", officeOnly: true, feature: "priceBook", match: (p) => p === "/prices" },
-  { href: "/setup", label: "Setup", match: (p) => p === "/setup" },
+  { href: "/setup", label: "Setup", match: (p) => p === "/setup" || p.startsWith("/setup/") },
 ];
 
 function ShellInner({
@@ -93,7 +93,7 @@ function ShellInner({
               type="button"
               onClick={() => {
                 scrollPageToTop(rootRef.current);
-                router.push("/setup");
+                router.push("/setup/data");
               }}
               aria-label={`${pendingCount} captures waiting to sync — open sync status`}
               className="cc-sync-badge btn-metal-accent"
@@ -127,7 +127,7 @@ function ShellInner({
               </Link>
             ))}
             {role === "office" && (
-              <a href="/setup#billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              <a href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
                 Billing / Subscription
               </a>
             )}
