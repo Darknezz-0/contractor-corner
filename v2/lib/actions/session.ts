@@ -39,6 +39,7 @@ import {
 } from "@/lib/features";
 import { logSystemEvent } from "@/lib/system-log";
 import { rateLimitBlocked, recordRateHit } from "@/lib/rate-limit";
+import { isAdminEmail } from "@/lib/platform-admin";
 
 const sessionResponse = z.object({
   stage: z.enum(["no_account", "no_business", "ready"]),
@@ -86,7 +87,12 @@ export async function getSession(): Promise<SessionResponse> {
       ...noBusinessSession,
     };
   }
-  const claimable = await claimableWorkspace().catch(() => null);
+  // QA Dec 26, 2026: an unowned workspace holding real records must
+  // never be offered to a stranger signup. Only platform admins see
+  // (or can claim) it — it exists for Rob's own seeded/imported data.
+  const claimable = isAdminEmail(user.email)
+    ? await claimableWorkspace().catch(() => null)
+    : null;
   const admin = createServiceSupabaseClient();
   const { data: account } = await admin
     .from("accounts")
@@ -302,8 +308,13 @@ const claimBusinessRequest = z.object({ role: z.enum(["field", "office"]) });
  */
 export async function claimBusiness(input: z.infer<typeof claimBusinessRequest>) {
   const args = claimBusinessRequest.parse(input);
-  const { account } = await getAuthAccount();
+  const { account, userEmail } = await getAuthAccount();
   if (!account) return { ok: false as const, error: "Create your account first." };
+  // Platform admins only (see getSession note): claiming hands over a
+  // whole business's records, so a normal signup can never do it.
+  if (!isAdminEmail(userEmail)) {
+    return { ok: false as const, error: "There's no unclaimed business to take over." };
+  }
   const existing = await getMembership(account.id);
   if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
   const ws = await claimableWorkspace();

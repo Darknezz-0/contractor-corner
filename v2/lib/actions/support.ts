@@ -27,7 +27,7 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
   if (supportBlocked) return { sent: false as const, reason: "rate_limited" as const, ticketId: null, message: supportBlocked };
   // Ticket first (Dec 18, 2026): every request is recorded with a
   // ticket number, even before email sending is configured.
-  const { data: ticket } = await adminDb()
+  const { data: ticket, error: ticketErr } = await adminDb()
     .from("support_tickets")
     .insert({
       workspace_id: sess.workspace.id,
@@ -40,6 +40,10 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
     .select("id")
     .single();
   const ticketId = (ticket as { id: number } | null)?.id ?? null;
+  if (ticketErr) {
+    // QA Dec 26, 2026: never silently lose the ticket record.
+    await logSystemEvent({ type: "server_error", level: "error", message: `Support ticket insert failed: ${ticketErr.message}`, actorEmail: sess.userEmail, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name });
+  }
   await logSystemEvent({ type: "support_ticket", message: `Support ticket #${ticketId ?? "?"} submitted (${sess.role})`, actorEmail: sess.userEmail, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name, detail: { ticketId } });
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { sent: false as const, reason: "not_configured" as const, ticketId };
@@ -65,7 +69,13 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
       ].join("\n"),
     }),
   });
-  // Auto-acknowledge with ticket number + same-business-day promise.
+  if (!res.ok) {
+    await logSystemEvent({ type: "server_error", level: "error", message: `Support ticket #${ticketId ?? "?"} email send failed (HTTP ${res.status})`, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name });
+    return { sent: false as const, reason: "send_failed" as const, ticketId };
+  }
+  // Auto-acknowledge only after the ticket email actually sent
+  // (QA Dec 26, 2026 — the ack used to go out even on send failure,
+  // promising a same-day reply nobody had received).
   await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -76,9 +86,5 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
       text: `Thanks for reaching out. Your support ticket is #${ticketId ?? "?"}. A person will reply the same business day. If you can't work because of this, reply and say URGENT.\n\nFieldNDesk`,
     }),
   }).catch(() => undefined);
-  if (!res.ok) {
-    await logSystemEvent({ type: "server_error", level: "error", message: `Support ticket #${ticketId ?? "?"} email send failed (HTTP ${res.status})`, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name });
-    return { sent: false as const, reason: "send_failed" as const, ticketId };
-  }
   return { sent: true as const, ticketId };
 }

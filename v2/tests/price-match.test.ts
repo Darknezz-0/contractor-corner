@@ -54,3 +54,15 @@ test("ambiguous tie at different prices does not match", () => {
   const line = { description: "Fan", qty: 1, unitPriceCents: null, kind: "material" as const };
   assert.equal(matchPriceBook(line, tied), null);
 });
+
+test("specific labor entry beats generic hourly rate (Dec 26 Luna A/B)", () => {
+  const withFaucet: PriceBookEntry[] = [
+    { description: "Labor — general repair", unit: "hour", unitPriceCents: 7500, kind: "labor" },
+    { description: "Faucet replacement (labor)", unit: "each", unitPriceCents: 15000, kind: "labor" },
+  ];
+  const faucet = { description: "Standard faucet labor", qty: 1, unitPriceCents: null, kind: "labor" as const };
+  assert.equal(matchPriceBook(faucet, withFaucet)?.unitPriceCents, 15000);
+  // Generic labor still gets the hourly rate, never the faucet price.
+  const generic = { description: "Labor", qty: 2, unitPriceCents: null, kind: "labor" as const };
+  assert.equal(matchPriceBook(generic, withFaucet)?.unitPriceCents, 7500);
+});

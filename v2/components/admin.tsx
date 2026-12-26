@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminLoginHelp, getActivationFunnel, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
+import { adminLoginHelp, adminRefundSubscription, getActivationFunnel, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
 import { buildFunnel } from "@/lib/funnel";
 import { SYSTEM_EVENT_TYPES } from "@/lib/system-log-core";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
@@ -88,7 +88,7 @@ export function AdminView() {
   const businessCard = (b: Overview["businesses"][number]) => (
     <Card key={b.id}>
       <p className="text-sm" style={{ margin: 0 }}>
-        <strong>{b.businessName || "(unnamed)"}</strong>
+        <strong>{b.businessName || "(unnamed)"}</strong> #{b.id}
         {b.trade ? ` · ${b.trade}` : ""}{b.size ? ` · ${b.size}` : ""}
       </p>
       <p className="mt-1 text-xs muted">
@@ -96,7 +96,11 @@ export function AdminView() {
         {b.fieldCount} field) · {b.jobsTotal} jobs ({b.jobsThisMonth} this month) ·{" "}
         {b.subscriptionStatus === "active"
           ? "subscribed"
-          : b.inTrial ? `free trial until ${b.trialEndsAt?.slice(0, 10)}` : "free plan"}
+          : b.subscriptionStatus === "past_due"
+            ? "payment failed (past due)"
+            : b.subscriptionStatus
+              ? b.subscriptionStatus
+              : b.inTrial ? `free trial until ${b.trialEndsAt?.slice(0, 10)}` : "free plan"}
         {b.createdAt ? ` · joined ${b.createdAt.slice(0, 10)}` : ""}
       </p>
     </Card>
@@ -207,7 +211,7 @@ export function AdminView() {
             ))}
           </div>
           {data.businesses.filter((b) =>
-            tab === "Billing / Trials" ? (b.subscriptionStatus === "active" || b.inTrial)
+            tab === "Billing / Trials" ? (b.subscriptionStatus != null || b.inTrial)
             : planFilter === "all" ? true
             : planFilter === "subscribed" ? b.subscriptionStatus === "active"
             : planFilter === "trial" ? b.inTrial
@@ -223,6 +227,7 @@ export function AdminView() {
             <button type="button" className="btn-ghost" disabled={page + 1 >= pages}
               onClick={() => setPage((p) => p + 1)}>Next →</button>
           </div>
+          {tab === "Billing / Trials" && <RefundCard />}
         </Section>
       )}
 
@@ -362,5 +367,69 @@ export function AdminView() {
         </Section>
       )}
     </div>
+  );
+}
+
+/**
+ * Refund a business's latest subscription payment (Billing tab).
+ * Test-mode only until live billing is approved — the server refuses
+ * live Stripe keys. Deliberate REFUND confirmation + reason, both
+ * audit-logged. Refunding does not cancel the subscription.
+ */
+function RefundCard() {
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ready =
+    Number(workspaceId) > 0 && reason.trim() && confirm.trim() === "REFUND";
+  const submit = async () => {
+    setBusy(true); setNote(null); setError(null);
+    try {
+      const r = await adminRefundSubscription({
+        workspaceId: Number(workspaceId),
+        ...(amount.trim() ? { amountDollars: Number(amount) } : {}),
+        reason: reason.trim(),
+        confirm: confirm.trim(),
+      });
+      setNote(
+        `Refunded $${(r.amountCents / 100).toFixed(2)} to ${r.businessName ?? `business #${workspaceId}`} (refund ${r.refundId}, ${r.status ?? "pending"}). The subscription itself was not cancelled.`,
+      );
+      setConfirm("");
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Card>
+      <p className="text-sm" style={{ margin: 0, fontWeight: 600 }}>
+        Refund a subscription payment
+      </p>
+      <p className="mt-1 text-xs muted">
+        Refunds the business&apos;s latest paid subscription invoice, full or
+        partial. Test mode only until live billing is approved. This does not
+        cancel their subscription. Every refund is audit-logged.
+      </p>
+      <label className="label" htmlFor="refund-workspace">Business # (shown on each card above)</label>
+      <input id="refund-workspace" className="input" inputMode="numeric" value={workspaceId}
+        onChange={(e) => setWorkspaceId(e.target.value)} placeholder="e.g. 12" />
+      <label className="label" htmlFor="refund-amount">Amount in dollars (blank = full payment)</label>
+      <input id="refund-amount" className="input" inputMode="decimal" value={amount}
+        onChange={(e) => setAmount(e.target.value)} placeholder="Blank for full refund" />
+      <label className="label" htmlFor="refund-reason">Reason (goes in the audit log)</label>
+      <input id="refund-reason" className="input" value={reason}
+        onChange={(e) => setReason(e.target.value)} placeholder="e.g. charged twice, customer asked" />
+      <label className="label" htmlFor="refund-confirm">Type REFUND to confirm</label>
+      <input id="refund-confirm" className="input" value={confirm}
+        onChange={(e) => setConfirm(e.target.value)} placeholder="REFUND" />
+      <div className="mt-2 row-wrap">
+        <PrimaryBtn ariaLabel="Issue refund" disabled={busy || !ready} onClick={() => void submit()}>
+          {busy ? "Refunding…" : "Issue refund"}
+        </PrimaryBtn>
+      </div>
+      {note && <p className="mt-1 text-sm" role="status">{note}</p>}
+      <ErrBox error={error} />
+    </Card>
   );
 }

@@ -25,16 +25,10 @@ import {
 } from "@/lib/features";
 import { currentMonthPrefix, dbError } from "@/lib/db/helpers";
 import { monthPrefixChicago } from "@/lib/money";
-import {
-  advisorAdapter,
-  advisorHumanLabel,
-  advisorModelConfigured,
-  advisorModelDisplayName,
-  advisorModelId,
-} from "@/lib/adapters/advisor";
-import { PAYMENTS_HUMAN_LABEL, paymentsAdapter } from "@/lib/adapters/payments";
-import { SMS_HUMAN_LABEL, smsAdapter } from "@/lib/adapters/sms";
-import { STORAGE_HUMAN_LABEL, storageAdapter } from "@/lib/adapters/storage";
+import { advisorHumanLabel } from "@/lib/adapters/advisor";
+import { PAYMENTS_HUMAN_LABEL } from "@/lib/adapters/payments";
+import { SMS_HUMAN_LABEL } from "@/lib/adapters/sms";
+import { STORAGE_HUMAN_LABEL } from "@/lib/adapters/storage";
 import type { AccountRow, MembershipRow } from "@/lib/db/types";
 
 /**
@@ -42,11 +36,10 @@ import type { AccountRow, MembershipRow } from "@/lib/db/types";
  * the team, the invite code, provider labels, and this month's
  * free-tier job count.
  *
- * CHANGE from v2: Setup shows HUMAN labels ("By hand", "Drafts only",
- * "Supabase Storage") instead of raw adapter names. The Advisor label is
- * dynamic and honest: it names the configured model, or says rules-only
- * when no server model key is configured. Raw names are still returned in
- * `providerNames` for debugging — the frontend must not display them.
+ * Setup shows plain customer labels only ("By hand", "Drafts only",
+ * "Stored securely", "Drafts for your approval"). Provider/model names
+ * are internal (Rob, Dec 26, 2026: "This says too much to customers") —
+ * they stay in admin views/docs and are never sent to the customer client.
  */
 export async function getState() {
   const sess = await requireSess();
@@ -104,19 +97,6 @@ export async function getState() {
       payments: PAYMENTS_HUMAN_LABEL,
       sms: SMS_HUMAN_LABEL,
       ai: advisorHumanLabel(),
-    },
-    advisorModel: {
-      configured: advisorModelConfigured(),
-      modelId: advisorModelId(),
-      displayName: advisorModelDisplayName(),
-      label: advisorHumanLabel(),
-    },
-    // Raw adapter names — debugging only, never display these:
-    providerNames: {
-      storage: storageAdapter.name,
-      payments: paymentsAdapter.name,
-      sms: smsAdapter.name,
-      ai: advisorAdapter.name,
     },
     jobsThisMonth,
     features: ws ? workspaceFeatures(ws, members.length) : presetForSize("solo"),

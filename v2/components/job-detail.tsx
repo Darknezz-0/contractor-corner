@@ -1813,8 +1813,7 @@ function PaymentForm({ invoiceId, balance, onDone }: { invoiceId: number; balanc
         </PrimaryBtn>
       </div>
       <p className="mt-1 text-xs muted">
-        Payments are recorded by hand for now — a card-payment provider can plug into this same
-        screen later.
+        Record cash, check, or card payments you took in person.
       </p>
     </form>
   );

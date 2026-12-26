@@ -61,6 +61,10 @@ export interface WorkspaceRow {
   stripe_subscription_id?: string | null;
   subscription_status?: string | null;
   subscription_current_period_end?: string | null;
+  // Billing lifecycle (migration 0017): end of the period actually
+  // paid for + scheduled-cancel flag. Absent pre-migration.
+  subscription_paid_through?: string | null;
+  subscription_cancel_at_period_end?: boolean | null;
   // OPTIONAL workspace settings (see header note).
   free_job_limit?: number | null;
   is_paid?: boolean | null;

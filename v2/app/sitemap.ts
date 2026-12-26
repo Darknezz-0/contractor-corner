@@ -1,18 +1,29 @@
 import type { MetadataRoute } from "next";
 
-// Only the public pages belong in the sitemap; everything else in the
-// app requires sign-in.
+// Public pages only (QA Dec 26, 2026 — sitemap URL was redirecting
+// signed-out visitors to sign-in; middleware now lets crawlers in).
+// Authed app routes never belong here. "/" and "/pricing" kept from
+// the Dec 25 landing/pricing push.
+const PUBLIC_PAGES: { path: string; priority: number }[] = [
+  { path: "/", priority: 1 },
+  { path: "/pricing", priority: 0.9 },
+  { path: "/help", priority: 0.8 },
+  { path: "/privacy", priority: 0.3 },
+  { path: "/terms", priority: 0.3 },
+  { path: "/disclaimer", priority: 0.3 },
+  { path: "/cookies", priority: 0.3 },
+  { path: "/acceptable-use", priority: 0.3 },
+  { path: "/dpa", priority: 0.3 },
+  { path: "/subprocessors", priority: 0.3 },
+  { path: "/dmca", priority: 0.3 },
+  { path: "/accessibility", priority: 0.3 },
+  { path: "/delete-account", priority: 0.3 },
+];
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = "https://fieldndesk.com";
-  return [
-    { url: `${base}/`, changeFrequency: "weekly", priority: 1 },
-    { url: `${base}/pricing`, changeFrequency: "monthly", priority: 0.9 },
-    { url: `${base}/help`, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${base}/privacy`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${base}/terms`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${base}/disclaimer`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${base}/cookies`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${base}/acceptable-use`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${base}/delete-account`, changeFrequency: "yearly", priority: 0.3 },
-  ];
+  return PUBLIC_PAGES.map(({ path, priority }) => ({
+    url: `https://fieldndesk.com${path === "/" ? "/" : path}`,
+    changeFrequency: "monthly" as const,
+    priority,
+  }));
 }

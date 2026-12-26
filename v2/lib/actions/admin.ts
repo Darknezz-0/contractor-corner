@@ -12,6 +12,8 @@ import { getAuthAccount } from "@/lib/db/session";
 import { adminDb } from "@/lib/db/helpers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { logSystemEvent } from "@/lib/system-log";
+import { refundLatestSubscriptionPayment } from "@/lib/stripe/subscriptions";
+import { featureEnabled } from "@/lib/flags";
 
 const DEFAULT_ADMINS = [
   "fieldndesk@gmail.com",
@@ -188,7 +190,9 @@ export async function getAdminTickets(page = 0, search = "", status = "open") {
     .order("created_at", { ascending: false })
     .range(page * PAGE, page * PAGE + PAGE - 1);
   if (status !== "all") q = q.eq("status", status);
-  if (search.trim()) q = q.or(`business_name.ilike.%${search.trim()}%,reply_email.ilike.%${search.trim()}%,message.ilike.%${search.trim()}%`);
+  // Sanitize like getSystemLogs: commas/parens would break PostgREST or().
+  const term = search.trim().replace(/[%_,()]/g, " ").trim();
+  if (term) q = q.or(`business_name.ilike.%${term}%,reply_email.ilike.%${term}%,message.ilike.%${term}%`);
   const { data, count } = await q;
   return { tickets: data ?? [], total: count ?? 0, page, pageSize: PAGE };
 }
@@ -302,4 +306,71 @@ export async function getActivationFunnel() {
       subscriptionEvent: evSubscription,
     },
   };
+}
+
+const refundRequest = z.object({
+  workspaceId: z.number().int().positive(),
+  /** Dollars-and-cents amount for a partial refund; omit for full. */
+  amountDollars: z.number().positive().max(100000).optional(),
+  reason: z.string().trim().min(1).max(200),
+  confirm: z.string().max(20),
+});
+
+/**
+ * Refund a business's latest paid subscription payment (full or
+ * partial). Platform-admin only, deliberate REFUND confirmation,
+ * audit-logged + system-logged either way. Test-mode only: the Stripe
+ * client refuses live keys, so this cannot move real money until live
+ * billing is separately approved. Does not cancel the subscription.
+ */
+export async function adminRefundSubscription(
+  input: z.infer<typeof refundRequest>,
+) {
+  const adminEmail = await requireAdmin();
+  const args = refundRequest.parse(input);
+  if (!featureEnabled("admin_refunds")) {
+    throw new Error("Refunds are turned off right now (FLAG_ADMIN_REFUNDS).");
+  }
+  const { data: ws } = await adminDb()
+    .from("workspaces")
+    .select("business_name")
+    .eq("id", args.workspaceId)
+    .maybeSingle();
+  const businessName =
+    (ws as { business_name?: string | null } | null)?.business_name ?? null;
+  try {
+    const refund = await refundLatestSubscriptionPayment({
+      workspaceId: args.workspaceId,
+      amountCents:
+        args.amountDollars != null
+          ? Math.round(args.amountDollars * 100)
+          : null,
+      reason: args.reason,
+      confirm: args.confirm,
+    });
+    await audit(
+      adminEmail,
+      "refund_issued",
+      businessName ?? `workspace ${args.workspaceId}`,
+      `$${(refund.amountCents / 100).toFixed(2)} · ${args.reason}`,
+    );
+    await logSystemEvent({
+      type: "refund_issued",
+      level: "warn",
+      message: `Admin refund issued: $${(refund.amountCents / 100).toFixed(2)} to ${businessName ?? `workspace ${args.workspaceId}`} (${args.reason})`,
+      actorEmail: adminEmail,
+      workspaceId: args.workspaceId,
+      businessName,
+      detail: { refundId: refund.refundId, invoiceId: refund.invoiceId },
+    });
+    return { ok: true as const, ...refund, businessName };
+  } catch (e) {
+    await audit(
+      adminEmail,
+      "refund_failed",
+      businessName ?? `workspace ${args.workspaceId}`,
+      e instanceof Error ? e.message : "unknown",
+    );
+    throw e;
+  }
 }

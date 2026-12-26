@@ -197,9 +197,18 @@ export function workspaceIsPaid(ws: WorkspaceRow): boolean {
   const s = (ws.subscription_status ?? "").toLowerCase();
   if (s === "active" || s === "trialing") return true;
   // Failed payment (Rob, Dec 20, 2026): past_due keeps access until
-  // the paid period ends, then drops to free. No extra grace days.
-  if (s === "past_due" && ws.subscription_current_period_end) {
-    if (Date.now() < new Date(ws.subscription_current_period_end).getTime()) return true;
+  // the period already PAID for ends, then drops to free. No grace.
+  // Read paid_through, not current_period_end: Stripe advances the
+  // current period into the unpaid period on a failed renewal, so
+  // period_end would grant up to a year of unpaid annual access.
+  // Pre-migration-0017 rows have no paid_through key at all — fall
+  // back to period_end for those only.
+  if (s === "past_due") {
+    const until =
+      ws.subscription_paid_through !== undefined
+        ? ws.subscription_paid_through
+        : ws.subscription_current_period_end;
+    if (until && Date.now() < new Date(until).getTime()) return true;
   }
   return workspaceInTrial(ws);
 }

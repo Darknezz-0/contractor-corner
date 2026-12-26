@@ -56,4 +56,4 @@ export const storageAdapter: StorageProvider = {
 };
 
 /** Human label for Setup's Connected services rows (never the raw name). */
-export const STORAGE_HUMAN_LABEL = "Supabase Storage";
+export const STORAGE_HUMAN_LABEL = "Stored securely";

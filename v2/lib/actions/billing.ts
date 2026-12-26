@@ -22,6 +22,7 @@ import {
   paymentsNotOpenMessage,
 } from "@/lib/stripe/billing-message";
 import { getAuthAccount, workspaceInTrial, workspaceTrialEndsAt } from "@/lib/db/session";
+import { featureEnabled } from "@/lib/flags";
 import { adminDb, dbError } from "@/lib/db/helpers";
 import { logSystemEvent } from "@/lib/system-log";
 
@@ -34,12 +35,16 @@ export async function getBillingStatus() {
   return {
     status: sub.status,
     currentPeriodEnd: sub.currentPeriodEnd,
+    paidThrough: sub.paidThrough,
+    cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
     hasSubscription: sub.stripeSubscriptionId != null,
     plans: stripePlansConfigured(),
     // True only when checkout can actually open (secret key + price).
     // Price ids alone made buttons look live while every tap failed.
     paymentsOpen:
-      stripeCheckoutConfigured("monthly") && stripeCheckoutConfigured("annual"),
+      featureEnabled("billing_checkout") &&
+      stripeCheckoutConfigured("monthly") &&
+      stripeCheckoutConfigured("annual"),
     inTrial: workspaceInTrial(sess.workspace),
     trialStartedAt: sess.workspace.trial_started_at ?? null,
     trialEndsAt: trialEnds?.toISOString() ?? null,
@@ -78,6 +83,7 @@ export async function startSubscriptionCheckout(
   // (not throwing) matters — Next redacts thrown server-action errors
   // in production, which is how this became "Something went wrong."
   const missing = stripeCheckoutMissing(plan);
+  if (!featureEnabled("billing_checkout")) missing.push("FLAG_BILLING_CHECKOUT");
   if (missing.length > 0) {
     console.error(
       `[billing] checkout blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId}, plan ${plan})`,

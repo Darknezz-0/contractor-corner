@@ -19,11 +19,20 @@ import type Stripe from "stripe";
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
 import { getStripeClient, stripePriceId, type BillingPlan } from "./client";
 import { checkoutTrial } from "./trial-end";
+import {
+  subscriptionCachePatch,
+  validateRefundRequest,
+  type CachedSubscription,
+} from "./billing-lifecycle";
 import { appUrl } from "@/lib/env";
 
 export interface WorkspaceSubscription {
   status: string | null;
   currentPeriodEnd: string | null;
+  /** End of the period actually paid for (migration 0017). */
+  paidThrough: string | null;
+  /** Cancel scheduled; access to currentPeriodEnd (migration 0017). */
+  cancelAtPeriodEnd: boolean;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
 }
@@ -33,23 +42,38 @@ export async function getWorkspaceSubscription(
   workspaceId: number,
 ): Promise<WorkspaceSubscription> {
   const admin = createServiceSupabaseClient();
-  const { data, error } = await admin
+  // Migration 0017 columns may not exist yet on every environment:
+  // fall back to the pre-0017 column set instead of failing billing.
+  let { data, error } = await admin
     .from("workspaces")
     .select(
-      "subscription_status, subscription_current_period_end, stripe_customer_id, stripe_subscription_id",
+      "subscription_status, subscription_current_period_end, subscription_paid_through, subscription_cancel_at_period_end, stripe_customer_id, stripe_subscription_id",
     )
     .eq("id", workspaceId)
     .maybeSingle();
+  if (error) {
+    ({ data, error } = await admin
+      .from("workspaces")
+      .select(
+        "subscription_status, subscription_current_period_end, stripe_customer_id, stripe_subscription_id",
+      )
+      .eq("id", workspaceId)
+      .maybeSingle());
+  }
   if (error) throw new Error(`Could not load the subscription: ${error.message}`);
   const row = (data ?? {}) as {
     subscription_status?: string | null;
     subscription_current_period_end?: string | null;
+    subscription_paid_through?: string | null;
+    subscription_cancel_at_period_end?: boolean | null;
     stripe_customer_id?: string | null;
     stripe_subscription_id?: string | null;
   };
   return {
     status: row.subscription_status ?? null,
     currentPeriodEnd: row.subscription_current_period_end ?? null,
+    paidThrough: row.subscription_paid_through ?? null,
+    cancelAtPeriodEnd: row.subscription_cancel_at_period_end === true,
     stripeCustomerId: row.stripe_customer_id ?? null,
     stripeSubscriptionId: row.stripe_subscription_id ?? null,
   };
@@ -62,6 +86,8 @@ async function writeWorkspaceSubscription(
     stripe_subscription_id?: string | null;
     subscription_status?: string | null;
     subscription_current_period_end?: string | null;
+    subscription_paid_through?: string | null;
+    subscription_cancel_at_period_end?: boolean;
   },
 ): Promise<void> {
   const admin = createServiceSupabaseClient();
@@ -69,7 +95,26 @@ async function writeWorkspaceSubscription(
     .from("workspaces")
     .update(patch)
     .eq("id", workspaceId);
-  if (error) throw new Error(`Could not save the subscription: ${error.message}`);
+  if (!error) return;
+  // Pre-migration-0017 database: retry without the new columns so the
+  // webhook still records status/period instead of failing delivery.
+  if (
+    "subscription_paid_through" in patch ||
+    "subscription_cancel_at_period_end" in patch
+  ) {
+    const {
+      subscription_paid_through: _paidThrough,
+      subscription_cancel_at_period_end: _cancel,
+      ...legacy
+    } = patch;
+    const retry = await admin
+      .from("workspaces")
+      .update(legacy)
+      .eq("id", workspaceId);
+    if (!retry.error) return;
+    throw new Error(`Could not save the subscription: ${retry.error.message}`);
+  }
+  throw new Error(`Could not save the subscription: ${error.message}`);
 }
 
 /** Find a workspace by its Stripe customer id (webhook path). */
@@ -86,13 +131,40 @@ export async function findWorkspaceByStripeCustomer(
   return (data as { id: number } | null)?.id ?? null;
 }
 
-function subscriptionPatch(sub: Stripe.Subscription) {
+function subscriptionSnapshot(sub: Stripe.Subscription) {
+  return {
+    status: sub.status,
+    currentPeriodEnd: subscriptionPeriodEnd(sub),
+    currentPeriodStart: subscriptionPeriodStart(sub),
+    cancelAtPeriodEnd: sub.cancel_at_period_end === true,
+    cancelAt: sub.cancel_at
+      ? new Date(sub.cancel_at * 1000).toISOString()
+      : null,
+  };
+}
+
+async function subscriptionPatch(
+  sub: Stripe.Subscription,
+  workspaceId: number,
+) {
+  const existing = await getWorkspaceSubscription(workspaceId);
+  const cached: CachedSubscription = subscriptionCachePatch(
+    subscriptionSnapshot(sub),
+    {
+      status: existing.status,
+      currentPeriodEnd: existing.currentPeriodEnd,
+      paidThrough: existing.paidThrough,
+      cancelAtPeriodEnd: existing.cancelAtPeriodEnd,
+    },
+  );
   return {
     stripe_customer_id:
       typeof sub.customer === "string" ? sub.customer : sub.customer.id,
     stripe_subscription_id: sub.id,
-    subscription_status: sub.status,
-    subscription_current_period_end: subscriptionPeriodEnd(sub),
+    subscription_status: cached.status,
+    subscription_current_period_end: cached.currentPeriodEnd,
+    subscription_paid_through: cached.paidThrough,
+    subscription_cancel_at_period_end: cached.cancelAtPeriodEnd,
   };
 }
 
@@ -109,13 +181,22 @@ function subscriptionPeriodEnd(sub: Stripe.Subscription): string | null {
   return ts ? new Date(ts * 1000).toISOString() : null;
 }
 
+/** Start of the current period — the renewal date when past_due. */
+function subscriptionPeriodStart(sub: Stripe.Subscription): string | null {
+  const fromItem = sub.items?.data?.[0]?.current_period_start;
+  const legacy = (sub as unknown as { current_period_start?: number })
+    .current_period_start;
+  const ts = fromItem ?? legacy;
+  return ts ? new Date(ts * 1000).toISOString() : null;
+}
+
 /** Apply a subscription create/update event to the workspace cache. */
 export async function applySubscriptionEvent(sub: Stripe.Subscription): Promise<void> {
   const customerId =
     typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const wsId = await findWorkspaceByStripeCustomer(customerId);
   if (wsId == null) return; // Unknown customer — nothing to cache.
-  await writeWorkspaceSubscription(wsId, subscriptionPatch(sub));
+  await writeWorkspaceSubscription(wsId, await subscriptionPatch(sub, wsId));
 }
 
 /** Apply a subscription delete event: status becomes "canceled". */
@@ -124,10 +205,14 @@ export async function applySubscriptionDeleted(sub: Stripe.Subscription): Promis
     typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const wsId = await findWorkspaceByStripeCustomer(customerId);
   if (wsId == null) return;
+  const patch = await subscriptionPatch(
+    { ...sub, status: "canceled" } as Stripe.Subscription,
+    wsId,
+  );
   await writeWorkspaceSubscription(wsId, {
-    stripe_subscription_id: sub.id,
+    ...patch,
     subscription_status: "canceled",
-    subscription_current_period_end: subscriptionPeriodEnd(sub),
+    subscription_cancel_at_period_end: false,
   });
 }
 
@@ -208,4 +293,98 @@ export async function createPortalSession(args: {
     return_url: `${appUrl()}/setup/billing`,
   });
   return { url: session.url };
+}
+
+/**
+ * Admin refund of the business's latest paid subscription invoice
+ * (Platform Admin, Dec 26, 2026). Test-mode only: getStripeClient
+ * refuses live keys, so this cannot move real money until live
+ * billing is separately approved and that guard is deliberately
+ * revisited. Full or partial; the caller audit-logs the result.
+ * A refund does not cancel the subscription — cancel separately in
+ * the portal/Dashboard if that is the intent.
+ */
+export async function refundLatestSubscriptionPayment(args: {
+  workspaceId: number;
+  amountCents?: number | null;
+  reason: string;
+  confirm: string;
+}): Promise<{
+  refundId: string;
+  status: string | null;
+  amountCents: number;
+  invoiceId: string;
+}> {
+  const stripe = getStripeClient(); // throws on live/missing key
+  const sub = await getWorkspaceSubscription(args.workspaceId);
+  if (!sub.stripeCustomerId) {
+    throw new Error("That business has no subscription payment to refund.");
+  }
+  const invoices = await stripe.invoices.list({
+    customer: sub.stripeCustomerId,
+    status: "paid",
+    limit: 10,
+  });
+  const invoice = invoices.data.find((i) => (i.amount_paid ?? 0) > 0);
+  if (!invoice) {
+    throw new Error("That business has no paid subscription invoice to refund.");
+  }
+  const { amountCents } = validateRefundRequest(
+    {
+      workspaceId: args.workspaceId,
+      amountCents: args.amountCents ?? null,
+      reason: args.reason,
+      confirm: args.confirm,
+    },
+    invoice.amount_paid ?? 0,
+  );
+  // Newer Stripe API: the charge hangs off invoice payments; older
+  // shapes expose charge/payment_intent directly. Resolve defensively.
+  const raw = invoice as unknown as {
+    charge?: string | { id: string } | null;
+    payment_intent?: string | { id: string } | null;
+    payments?: {
+      data?: {
+        payment?: {
+          charge?: string | { id: string } | null;
+          payment_intent?: string | { id: string } | null;
+        };
+      }[];
+    };
+  };
+  const idOf = (v: string | { id: string } | null | undefined) =>
+    typeof v === "string" ? v : v?.id;
+  const firstPayment = raw.payments?.data?.[0]?.payment;
+  const chargeId = idOf(raw.charge) ?? idOf(firstPayment?.charge);
+  const paymentIntentId =
+    idOf(raw.payment_intent) ?? idOf(firstPayment?.payment_intent);
+  if (!chargeId && !paymentIntentId) {
+    throw new Error(
+      "Couldn't find the card payment behind that invoice — refund it in the Stripe Dashboard instead.",
+    );
+  }
+  const refund = await stripe.refunds.create(
+    {
+      ...(chargeId
+        ? { charge: chargeId }
+        : { payment_intent: paymentIntentId as string }),
+      ...(amountCents != null ? { amount: amountCents } : {}),
+      metadata: {
+        workspace_id: String(args.workspaceId),
+        invoice_id: invoice.id ?? "unknown",
+        admin_reason: args.reason.trim().slice(0, 200),
+      },
+    },
+    {
+      // Double-tap protection: same business/invoice/amount inside a
+      // 10-minute window replays the first refund instead of paying twice.
+      idempotencyKey: `admin-refund-${args.workspaceId}-${invoice.id}-${amountCents ?? "full"}-${Math.floor(Date.now() / 600000)}`,
+    },
+  );
+  return {
+    refundId: refund.id,
+    status: refund.status ?? null,
+    amountCents: refund.amount,
+    invoiceId: invoice.id ?? "unknown",
+  };
 }

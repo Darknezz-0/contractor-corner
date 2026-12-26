@@ -130,19 +130,19 @@ function freshWorld(): World {
   return { db, sess, jobId: job.id as number };
 }
 
-test("advisor label honestly shows configured model or rules-only", () => {
+test("advisor customer label is plain — never a provider/model name", () => {
   assert.equal(advisorModelConfigured({}), false);
-  assert.equal(advisorHumanLabel({}), "Rules only — model not connected");
+  assert.equal(advisorHumanLabel({}), "Basic checks");
   assert.equal(
     advisorHumanLabel({ OPENAI_API_KEY: "test-key-not-real" }),
-    "Advisor model: GPT-4o mini",
+    "Drafts for your approval",
   );
   assert.equal(
     advisorHumanLabel({
       OPENAI_API_KEY: "test-key-not-real",
       ADVISOR_MODEL: "custom-model",
     }),
-    "Advisor model: custom-model",
+    "Drafts for your approval",
   );
 });
 

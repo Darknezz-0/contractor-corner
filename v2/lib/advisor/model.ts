@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 import type { SnapshotLine } from "@/lib/db/types";
+import { featureEnabled } from "@/lib/flags";
 
 export const DEFAULT_ADVISOR_MODEL = "gpt-4o-mini";
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
@@ -39,7 +40,9 @@ export function advisorModelId(env: EnvLike = process.env): string {
 }
 
 export function advisorModelConfigured(env: EnvLike = process.env): boolean {
-  return Boolean(env.OPENAI_API_KEY?.trim());
+  // FLAG_ADVISOR_MODEL=off is the deploy-safety kill switch: Advisor
+  // drops to rules-only without a code change.
+  return featureEnabled("advisor_model", env) && Boolean(env.OPENAI_API_KEY?.trim());
 }
 
 export function advisorModelDisplayName(env: EnvLike = process.env): string {
@@ -51,10 +54,12 @@ export function advisorModelDisplayName(env: EnvLike = process.env): string {
   return model.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
 }
 
+/** Customer-facing label — plain words only, never a provider/model name.
+ *  Provider transparency for Rob lives in admin/docs (advisorModelDisplayName). */
 export function advisorHumanLabel(env: EnvLike = process.env): string {
   return advisorModelConfigured(env)
-    ? `Advisor model: ${advisorModelDisplayName(env)}`
-    : "Rules only — model not connected";
+    ? "Drafts for your approval"
+    : "Basic checks";
 }
 
 export function advisorProviderName(env: EnvLike = process.env): string {
@@ -400,7 +405,7 @@ async function callStructured<T>(args: {
 }): Promise<T | null> {
   const env = args.deps?.env ?? process.env;
   const apiKey = env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey || !featureEnabled("advisor_model", env)) return null;
 
   const fetchImpl = args.deps?.fetchImpl ?? fetch;
   const controller = new AbortController();

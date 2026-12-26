@@ -194,24 +194,22 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
         {
           label: "Photo & file storage",
           value: state.providers.storage,
-          note: "Photos live in this app's own storage. A cloud storage provider can be swapped in behind the same screen.",
+          note: "Photos are stored securely in FieldNDesk and tied to their job.",
         },
         {
           label: "Payments",
           value: state.providers.payments,
-          note: "Payments are recorded by hand (cash, check, card in person). Card payments online can plug in later — no paid service is required now.",
+          note: "Payments are recorded by hand — cash, check, or card in person.",
         },
         {
           label: "Customer texts",
           value: state.providers.sms,
-          note: "Draft-only: texts are written for you to send from your own phone. A texting service can be connected later when the per-text cost makes sense.",
+          note: "Texts are drafted for you to review and send from your own phone.",
         },
         {
           label: "Advisor",
           value: state.providers.ai,
-          note: state.advisorModel.configured
-            ? "Estimate feedback and field-note drafts use the configured Advisor model. Drafts always wait for office approval, and prices are never invented."
-            : "Rules-only checks and field-note drafts are active. The Advisor model is not connected yet. Drafts always wait for office approval, and prices are never invented.",
+          note: "Advisor drafts always wait for office approval, and prices are never invented.",
         },
       ]
     : [];
@@ -509,7 +507,7 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
         </Card>
         <SyncConflictsSection onOpenJob={(id) => router.push(`/jobs/${id}`)} />
         </div>
-        <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>Connected services</p>
+        <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>How things work</p>
         <ul className="list">
           {providerRows.map((p) => (
             <li key={p.label}>
@@ -523,10 +521,6 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs muted">
-          Built so each service can be swapped later (different storage, card payments, real
-          texting) without rebuilding the app or moving your data.
-        </p>
       </>)}
 
       {section === "help" && (<>
@@ -956,6 +950,27 @@ function BillingSection() {
           <>Free plan (4 jobs a month)</>
         )}
       </p>
+      {b.hasSubscription && b.status === "past_due" && (
+        <p className="mt-1 text-xs" role="alert">
+          Your last subscription payment didn&apos;t go through. Tap Manage
+          billing below and update your card
+          {b.paidThrough
+            ? ` — your full-plan access runs until ${b.paidThrough.slice(0, 10)}, then your account returns to the free plan (4 jobs a month) until the payment goes through.`
+            : " to keep the full plan; otherwise your account returns to the free plan (4 jobs a month)."}
+          {" "}Your jobs and records stay saved and exportable either way.
+        </p>
+      )}
+      {b.hasSubscription && b.cancelAtPeriodEnd && b.status !== "past_due" && (
+        <p className="mt-1 text-xs" role="status">
+          Your subscription is cancelled
+          {b.currentPeriodEnd
+            ? ` — you keep full-plan access until ${b.currentPeriodEnd.slice(0, 10)}, and you won't be charged again.`
+            : " — you keep full-plan access until the period you paid for ends, and you won't be charged again."}
+          {" "}Changed your mind? Tap Manage billing to undo the cancellation
+          before that date. After it, you&apos;re on the free plan (4 jobs a
+          month) and your records stay saved and exportable.
+        </p>
+      )}
       {!b.hasSubscription && b.trialStartedAt && !b.inTrial && (
         <p className="mt-1 text-xs" role="status">
           Your free two months are over, so the full plan has switched off and

@@ -4,10 +4,11 @@
 //   customer.subscription.created / updated / deleted
 //   invoice.payment_failed
 // Subscription state is cached on `workspaces` from these events —
-// never from the Checkout redirect. A failed payment surfaces as a
-// Setup banner (the frontend reads getBillingStatus); no dunning
-// emails in this stage. Customer card payments are Stage 4 and are
-// NOT handled here.
+// never from the Checkout redirect. A failed payment marks the
+// workspace past_due (access to the paid-through date, then free —
+// see lib/stripe/billing-lifecycle.ts), shows in Setup → Billing, and
+// emails the owner an update-your-card notice via Resend. Customer
+// card payments are Stage 4 and are NOT handled here.
 
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/stripe/subscriptions";
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
 import { logServerError, logSystemEvent } from "@/lib/system-log";
+import { sendFailedPaymentEmail } from "@/lib/stripe/failed-payment-email";
 
 export async function POST(req: Request) {
   let event: Stripe.Event;
@@ -86,10 +88,13 @@ export async function POST(req: Request) {
         break;
       }
       case "invoice.payment_failed": {
-        // Surface as a Setup banner via getBillingStatus (status stays
-        // whatever Stripe reports; the banner reads the subscription
-        // status + a failed-payment flag). Record the failure so the
-        // frontend can show "update your card in the billing portal".
+        // Mark past_due WITHOUT touching the paid-through date: access
+        // runs to the end of the period already paid for, then free
+        // plan (Rob, Dec 20, 2026 — no grace days). A companion
+        // customer.subscription.updated event re-caches the full
+        // subscription through subscriptionCachePatch, which also
+        // refuses to advance paid-through while past_due. Then email
+        // the owner to update their card (best-effort, never throws).
         const invoice = event.data.object as Stripe.Invoice;
         const customerId =
           typeof invoice.customer === "string"
@@ -103,8 +108,27 @@ export async function POST(req: Request) {
               .from("workspaces")
               .update({ subscription_status: "past_due" })
               .eq("id", wsId);
+            await sendFailedPaymentEmail({
+              workspaceId: wsId,
+              amountDueCents: invoice.amount_due ?? null,
+              currency: invoice.currency ?? "usd",
+              nextAttemptAt: invoice.next_payment_attempt
+                ? new Date(invoice.next_payment_attempt * 1000).toISOString()
+                : null,
+            });
           }
         }
+        break;
+      }
+      case "charge.refunded": {
+        // Admin refunds are audit-logged where they're issued; this
+        // catches refunds made directly in the Stripe Dashboard too.
+        const charge = event.data.object as Stripe.Charge;
+        await logSystemEvent({
+          type: "refund_issued",
+          level: "warn",
+          message: `Stripe refund recorded: $${((charge.amount_refunded ?? 0) / 100).toFixed(2)} refunded on a subscription payment`,
+        });
         break;
       }
       default:

@@ -77,18 +77,30 @@ export function priceMatchScore(line: DraftLine, entry: PriceBookEntry): number 
   const entryTokens = priceTokens(entry.description);
 
   // Hours from a field note ("Labour (hours from field note)") match an
-  // hourly labor rate in the book.
+  // hourly labor rate in the book. Scored below a specific containment
+  // match so "Standard faucet labor" prices from the faucet-labor entry
+  // ($150), not the generic hourly rate ($75) — found in the Dec 26
+  // Luna A/B, where the old score of 2 always beat specific entries.
   if (
     line.kind === "labor" &&
     isHourly(entry) &&
     (lineTokens.has("labor") || lineTokens.has("hour"))
   ) {
-    return 2;
+    return 0.5;
   }
 
   if (lineTokens.size === 0 || entryTokens.size === 0) return 0;
   let shared = 0;
-  for (const token of lineTokens) if (entryTokens.has(token)) shared++;
+  let sharedSpecific = 0;
+  for (const token of lineTokens) {
+    if (entryTokens.has(token)) {
+      shared++;
+      if (token !== "labor" && token !== "hour") sharedSpecific++;
+    }
+  }
+  // Sharing only the word "labor"/"hour" with a specific entry is not
+  // a match ("Labor" must not price as faucet labor).
+  if (shared > 0 && sharedSpecific === 0) return 0;
   if (shared === 0) return 0;
   const shorter = Math.min(lineTokens.size, entryTokens.size);
   if (shared < shorter) return 0; // every token of the shorter side must match
