@@ -17,6 +17,7 @@ import { scrollPageToTop } from "@/lib/helpers";
 import { signOut } from "@/lib/actions/auth";
 import type { Role } from "@/lib/types";
 import type { WorkspaceFeatures } from "@/lib/features";
+import { trialNote, type TrialNoteInput } from "@/lib/trial-note";
 
 const TABS: {
   href: string;
@@ -39,6 +40,7 @@ function ShellInner({
   role,
   features,
   isPlatformAdmin,
+  trial,
   children,
 }: {
   businessName: string;
@@ -47,6 +49,7 @@ function ShellInner({
   role: Role;
   features?: WorkspaceFeatures;
   isPlatformAdmin?: boolean;
+  trial?: TrialNoteInput;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -150,6 +153,15 @@ function ShellInner({
         )}
       </header>
 
+      {role === "office" && pathname !== "/admin" && pathname !== "/setup/billing" && trial && trialNote(trial) && (
+        <div className="trial-banner" role="note">
+          <span>{trialNote(trial)?.text}</span>{" "}
+          <a href="/setup/billing" className="trial-banner-cta">
+            {trialNote(trial)?.cta} ›
+          </a>
+        </div>
+      )}
+
       <main className="cc-main">{children}</main>
 
     </div>
@@ -163,6 +175,7 @@ export function AppShell(props: {
   role: Role;
   features?: WorkspaceFeatures;
   isPlatformAdmin?: boolean;
+  trial?: TrialNoteInput;
   children: ReactNode;
 }) {
   return (

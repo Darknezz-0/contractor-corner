@@ -20,6 +20,12 @@ export default async function SignUpPage({
           Create your account. We&apos;ll email you a confirmation link —
           check your inbox after signing up.
         </p>
+        <p className="trial-note" role="note">
+          Your first <strong>2 months free</strong> — full plan, no card to
+          start. After setup, turn it on in one tap under Setup → Billing.
+          After that it&apos;s $49.99/month, or stay on the free plan
+          (4 jobs a month).
+        </p>
         {params.error ? (
           <p className="err-box auth-error" role="alert">
             {params.error}

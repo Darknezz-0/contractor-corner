@@ -549,3 +549,23 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   .price-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .price-row > :first-child { grid-column: 1 / -1; }
 }
+
+/* Free-trial note + banner (Rob, Dec 26, 2026) — gold on black. */
+.trial-note {
+  margin: 0.85rem 0 0; text-align: center;
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--surface2); color: var(--text);
+  padding: 0.65rem 0.8rem; font-size: 0.95rem; line-height: 1.45;
+}
+.trial-note strong { color: var(--accent-bright); }
+.trial-note a { color: var(--accent-bright); font-weight: 700; }
+.trial-banner {
+  max-width: 48rem; margin: 0.75rem auto 0; width: calc(100% - 2rem);
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--surface2); color: var(--text);
+  padding: 0.65rem 0.85rem; font-size: 0.95rem; line-height: 1.45;
+}
+.trial-banner-cta {
+  color: var(--accent-bright); font-weight: 700; white-space: nowrap;
+  display: inline-flex; align-items: center; min-height: 52px;
+}

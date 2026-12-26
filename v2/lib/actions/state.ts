@@ -125,6 +125,7 @@ export async function getState() {
     subscriptionStatus: ws?.subscription_status ?? null,
     isPaid: ws ? workspaceIsPaid(ws) : false,
     inTrial: ws ? workspaceInTrial(ws) : false,
+    trialStartedAt: ws?.trial_started_at ?? null,
     trialEndsAt: ws ? (workspaceTrialEndsAt(ws)?.toISOString() ?? null) : null,
   };
 }

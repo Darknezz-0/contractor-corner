@@ -27,6 +27,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       role={state?.role ?? session.role ?? "office"}
       features={state?.features}
       isPlatformAdmin={platformAdmin}
+      trial={
+        state
+          ? {
+              inTrial: state.inTrial,
+              trialStartedAt: state.trialStartedAt,
+              trialEndsAt: state.trialEndsAt,
+              subscriptionStatus: state.subscriptionStatus,
+            }
+          : undefined
+      }
     >
       {children}
     </AppShell>
