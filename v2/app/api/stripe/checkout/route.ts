@@ -11,6 +11,12 @@ import {
   workspaceTrialEndsAt,
 } from "@/lib/db/session";
 import { createCheckoutSession } from "@/lib/stripe/subscriptions";
+import { stripeCheckoutMissing } from "@/lib/stripe/client";
+import {
+  isBillingConfigError,
+  paymentsNotOpenMessage,
+} from "@/lib/stripe/billing-message";
+import { workspaceInTrial } from "@/lib/db/session";
 
 export async function POST(req: Request) {
   let sess;
@@ -32,6 +38,21 @@ export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const plan = body?.plan === "annual" ? "annual" : "monthly";
+    const missing = stripeCheckoutMissing(plan);
+    if (missing.length > 0) {
+      console.error(
+        `[billing] checkout API blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId}, plan ${plan})`,
+      );
+      return NextResponse.json(
+        {
+          error: paymentsNotOpenMessage({
+            inTrial: workspaceInTrial(sess.workspace),
+            trialEndsAt: workspaceTrialEndsAt(sess.workspace),
+          }),
+        },
+        { status: 503 },
+      );
+    }
     const { userEmail } = await getAuthAccount();
     const { url, sessionId } = await createCheckoutSession({
       workspaceId: sess.wsId,
@@ -48,8 +69,19 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ url, sessionId });
   } catch (e) {
+    console.error(
+      `[billing] checkout API failed (workspace ${sess.wsId}):`,
+      e instanceof Error ? e.message : e,
+    );
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Could not start checkout." },
+      {
+        error: isBillingConfigError(e)
+          ? paymentsNotOpenMessage({
+              inTrial: workspaceInTrial(sess.workspace),
+              trialEndsAt: workspaceTrialEndsAt(sess.workspace),
+            })
+          : "Checkout didn't open — please try again in a minute.",
+      },
       { status: 500 },
     );
   }

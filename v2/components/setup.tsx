@@ -827,12 +827,20 @@ function BillingSection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const go = async (fn: () => Promise<{ url: string }>) => {
+  const go = async (
+    fn: () => Promise<{ url: string | null; error?: string | null }>,
+  ) => {
     setBusy(true);
     setError(null);
     try {
       const r = await fn();
-      window.location.href = r.url;
+      if (r.url) {
+        window.location.href = r.url;
+        return;
+      }
+      // Server returns plain copy (e.g. payments not open yet) — show it
+      // as a notice, never a generic error.
+      setError(r.error ?? "Checkout didn't open — please try again in a minute.");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -889,7 +897,7 @@ function BillingSection() {
           full plan back on.
         </p>
       )}
-      {b.inTrial && !b.hasSubscription && (
+      {b.inTrial && !b.hasSubscription && b.paymentsOpen && (
         <p className="mt-1 text-xs" role="status">
           Subscribe now and your remaining free trial still runs first — your card is
           saved today, and the first charge happens after your trial ends
@@ -912,8 +920,17 @@ function BillingSection() {
         </div>
       )}
       <ErrBox error={error} />
+      {!b.hasSubscription && !b.paymentsOpen && (
+        <p className="mt-2 text-sm" role="status">
+          Online payment setup is finishing
+          {b.inTrial && b.trialEndsAt
+            ? ` — your free trial runs until ${b.trialEndsAt.slice(0, 10)}, no card needed yet.`
+            : " — no card is needed yet."}{" "}
+          We&apos;ll email you when subscribing opens.
+        </p>
+      )}
       <div className="mt-2 row-wrap">
-        {!b.hasSubscription ? (
+        {!b.hasSubscription && b.paymentsOpen ? (
           <>
             <PrimaryBtn ariaLabel="Start monthly subscription" disabled={busy || !b.plans.monthly} onClick={() => void go(() => startSubscriptionCheckout({ plan: "monthly" }))}>
               {busy ? "Opening…" : "Monthly — $49.99/mo"}
@@ -922,18 +939,13 @@ function BillingSection() {
               {busy ? "Opening…" : "Annual — $499/yr"}
             </PrimaryBtn>
           </>
-        ) : (
+        ) : b.hasSubscription ? (
           <PrimaryBtn ariaLabel="Manage billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>
             {busy ? "Opening…" : "Manage billing"}
           </PrimaryBtn>
-        )}
+        ) : null}
       </div>
-      {!b.plans.monthly && !b.plans.annual && !b.hasSubscription && (
-        <p className="mt-2 text-xs muted">
-          The test price isn&apos;t set up yet — the business owner needs to finish the Stripe
-          test setup first.
-        </p>
-      )}
+
     </Card>
   );
 }

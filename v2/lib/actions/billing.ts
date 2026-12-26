@@ -12,7 +12,15 @@ import {
   createPortalSession,
   getWorkspaceSubscription,
 } from "@/lib/stripe/subscriptions";
-import { stripePlansConfigured } from "@/lib/stripe/client";
+import {
+  stripeCheckoutConfigured,
+  stripeCheckoutMissing,
+  stripePlansConfigured,
+} from "@/lib/stripe/client";
+import {
+  isBillingConfigError,
+  paymentsNotOpenMessage,
+} from "@/lib/stripe/billing-message";
 import { getAuthAccount, workspaceInTrial, workspaceTrialEndsAt } from "@/lib/db/session";
 import { adminDb, dbError } from "@/lib/db/helpers";
 
@@ -27,6 +35,10 @@ export async function getBillingStatus() {
     currentPeriodEnd: sub.currentPeriodEnd,
     hasSubscription: sub.stripeSubscriptionId != null,
     plans: stripePlansConfigured(),
+    // True only when checkout can actually open (secret key + price).
+    // Price ids alone made buttons look live while every tap failed.
+    paymentsOpen:
+      stripeCheckoutConfigured("monthly") && stripeCheckoutConfigured("annual"),
     inTrial: workspaceInTrial(sess.workspace),
     trialStartedAt: sess.workspace.trial_started_at ?? null,
     trialEndsAt: trialEnds?.toISOString() ?? null,
@@ -54,15 +66,52 @@ export async function startSubscriptionCheckout(
   }
   const { userEmail } = await getAuthAccount();
   const { plan } = checkoutRequest.parse(input ?? {});
-  const { url, sessionId } = await createCheckoutSession({
-    workspaceId: sess.wsId,
-    businessName: sess.workspace.business_name,
-    email: userEmail ?? "",
-    plan,
-    trialEndsAt: workspaceTrialEndsAt(sess.workspace),
-  });
-  if (!url) throw new Error("Stripe did not return a Checkout page — please try again.");
-  return { url, sessionId };
+  const trialEndsAt = workspaceTrialEndsAt(sess.workspace);
+  const notOpen = () =>
+    paymentsNotOpenMessage({
+      inTrial: workspaceInTrial(sess.workspace),
+      trialEndsAt,
+    });
+  // Payment not configured yet (e.g. STRIPE_SECRET_KEY not in Vercel):
+  // log the real cause server-side, return plain honest copy. Returning
+  // (not throwing) matters — Next redacts thrown server-action errors
+  // in production, which is how this became "Something went wrong."
+  const missing = stripeCheckoutMissing(plan);
+  if (missing.length > 0) {
+    console.error(
+      `[billing] checkout blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId}, plan ${plan})`,
+    );
+    return { url: null, sessionId: null, error: notOpen() };
+  }
+  try {
+    const { url, sessionId } = await createCheckoutSession({
+      workspaceId: sess.wsId,
+      businessName: sess.workspace.business_name,
+      email: userEmail ?? "",
+      plan,
+      trialEndsAt,
+    });
+    if (!url) {
+      return {
+        url: null,
+        sessionId: null,
+        error: "Checkout didn't open — please try again in a minute.",
+      };
+    }
+    return { url, sessionId, error: null };
+  } catch (e) {
+    console.error(
+      `[billing] checkout failed (workspace ${sess.wsId}, plan ${plan}):`,
+      e instanceof Error ? e.message : e,
+    );
+    return {
+      url: null,
+      sessionId: null,
+      error: isBillingConfigError(e)
+        ? notOpen()
+        : "Checkout didn't open — please try again in a minute.",
+    };
+  }
 }
 
 /** Opens the Stripe billing portal (card update / cancel, test mode). */
@@ -72,7 +121,39 @@ export async function openBillingPortal() {
   if (!sess.isOwner) {
     throw new Error("Only the business owner can open billing.");
   }
-  return createPortalSession({ workspaceId: sess.wsId });
+  const missing = stripeCheckoutMissing("monthly").filter(
+    (n) => n === "STRIPE_SECRET_KEY",
+  );
+  if (missing.length > 0) {
+    console.error(
+      `[billing] portal blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId})`,
+    );
+    return {
+      url: null,
+      error: paymentsNotOpenMessage({
+        inTrial: workspaceInTrial(sess.workspace),
+        trialEndsAt: workspaceTrialEndsAt(sess.workspace),
+      }),
+    };
+  }
+  try {
+    const { url } = await createPortalSession({ workspaceId: sess.wsId });
+    return { url, error: null };
+  } catch (e) {
+    console.error(
+      `[billing] portal failed (workspace ${sess.wsId}):`,
+      e instanceof Error ? e.message : e,
+    );
+    return {
+      url: null,
+      error: isBillingConfigError(e)
+        ? paymentsNotOpenMessage({
+            inTrial: workspaceInTrial(sess.workspace),
+            trialEndsAt: workspaceTrialEndsAt(sess.workspace),
+          })
+        : "Billing didn't open — please try again in a minute.",
+    };
+  }
 }
 
 /**

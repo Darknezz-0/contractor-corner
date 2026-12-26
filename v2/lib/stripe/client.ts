@@ -74,6 +74,27 @@ export function stripePlansConfigured(): Record<BillingPlan, boolean> {
   };
 }
 
+/**
+ * Names of the env vars checkout still needs (names only, never values).
+ * Checkout needs a test secret key + the plan's price id. Empty = open.
+ * Dec 26, 2026: price ids were in Vercel but STRIPE_SECRET_KEY was not,
+ * so buttons looked live and every tap failed — the UI must check this.
+ */
+export function stripeCheckoutMissing(plan: BillingPlan = "monthly"): string[] {
+  const missing: string[] = [];
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key || !key.startsWith("sk_test_")) missing.push("STRIPE_SECRET_KEY");
+  if (!stripePlansConfigured()[plan]) {
+    missing.push(plan === "annual" ? "STRIPE_PRICE_ID_ANNUAL" : "STRIPE_PRICE_ID_MONTHLY");
+  }
+  return missing;
+}
+
+/** True only when checkout can actually open for that plan. */
+export function stripeCheckoutConfigured(plan: BillingPlan = "monthly"): boolean {
+  return stripeCheckoutMissing(plan).length === 0;
+}
+
 export function stripeWebhookSecret(): string {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!secret) {
