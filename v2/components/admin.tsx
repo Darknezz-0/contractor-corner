@@ -7,12 +7,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminLoginHelp, getAdminOverview, getAdminTickets, updateAdminTicket } from "@/lib/actions/admin";
+import { adminLoginHelp, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
+import { SYSTEM_EVENT_TYPES } from "@/lib/system-log-core";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
 import { errText } from "@/lib/helpers";
 
 type Overview = Awaited<ReturnType<typeof getAdminOverview>>;
-const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Support", "Login Help", "Audit Log"] as const;
+const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Support", "Login Help", "System Logs", "Audit Log"] as const;
 
 export function AdminView() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Dashboard");
@@ -27,6 +28,18 @@ export function AdminView() {
   const [helpError, setHelpError] = useState<string | null>(null);
   const [tickets, setTickets] = useState<Awaited<ReturnType<typeof getAdminTickets>> | null>(null);
   const [ticketStatus, setTicketStatus] = useState("open");
+  const [logs, setLogs] = useState<Awaited<ReturnType<typeof getSystemLogs>> | null>(null);
+  const [logPage, setLogPage] = useState(0);
+  const [logSearch, setLogSearch] = useState("");
+  const [logType, setLogType] = useState("all");
+  useEffect(() => {
+    if (tab !== "System Logs") return;
+    let live = true;
+    const t = setTimeout(() => {
+      getSystemLogs(logPage, logSearch, logType).then((d) => { if (live) setLogs(d); }).catch(() => undefined);
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [tab, logPage, logSearch, logType]);
   useEffect(() => {
     if (tab !== "Support") return;
     let live = true;
@@ -244,6 +257,59 @@ export function AdminView() {
             {note && <p className="mt-1 text-sm" role="status">{note}</p>}
             <ErrBox error={helpError} />
           </Card>
+        </Section>
+      )}
+
+      {tab === "System Logs" && (
+        <Section title="System logs">
+          <p className="text-xs muted" style={{ marginTop: 0 }}>
+            Signups, businesses, trials, checkout attempts, support tickets, password resets,
+            admin actions and server errors — newest first. No passwords or secrets are logged.
+          </p>
+          <input
+            className="input" type="search" value={logSearch}
+            onChange={(e) => { setLogSearch(e.target.value); setLogPage(0); }}
+            placeholder="Search message, business, or email…" aria-label="Search system logs"
+            style={{ marginBottom: "0.75rem" }}
+          />
+          <select
+            className="input" value={logType} aria-label="Filter by event type"
+            onChange={(e) => { setLogType(e.target.value); setLogPage(0); }}
+            style={{ marginBottom: "0.75rem" }}
+          >
+            <option value="all">All event types</option>
+            {SYSTEM_EVENT_TYPES.map((t) => (
+              <option key={t} value={t}>{t.replaceAll("_", " ")}</option>
+            ))}
+          </select>
+          {!logs && <p className="text-sm muted">Loading logs…</p>}
+          {logs && logs.events.length === 0 && (
+            <Card><p className="text-sm" style={{ margin: 0 }}>No log events match.</p></Card>
+          )}
+          {logs?.events.map((ev) => (
+            <Card key={ev.id}>
+              <p className="text-sm" style={{ margin: 0 }}>
+                <strong>{ev.event_type.replaceAll("_", " ")}</strong>
+                {ev.level !== "info" ? ` · ${ev.level}` : ""} — {ev.message}
+              </p>
+              <p className="mt-1 text-xs muted">
+                {ev.created_at.slice(0, 19).replace("T", " ")} UTC
+                {ev.business_name ? ` · ${ev.business_name}` : ""}
+                {ev.actor_email ? ` · ${ev.actor_email}` : ""}
+              </p>
+            </Card>
+          ))}
+          {logs && (
+            <div className="row-wrap" style={{ marginTop: "0.75rem", alignItems: "center", gap: "0.75rem" }}>
+              <button type="button" className="btn-ghost" disabled={logPage === 0}
+                onClick={() => setLogPage((p) => Math.max(0, p - 1))}>← Previous</button>
+              <span className="text-xs muted">
+                Page {logPage + 1} of {Math.max(1, Math.ceil(logs.total / logs.pageSize))} · {logs.total} events
+              </span>
+              <button type="button" className="btn-ghost" disabled={(logPage + 1) * logs.pageSize >= logs.total}
+                onClick={() => setLogPage((p) => p + 1)}>Next →</button>
+            </div>
+          )}
         </Section>
       )}
 

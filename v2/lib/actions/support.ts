@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { requireSess } from "@/lib/db/session";
 import { adminDb } from "@/lib/db/helpers";
+import { logSystemEvent } from "@/lib/system-log";
 
 const supportRequest = z.object({
   replyEmail: z.string().email().max(200),
@@ -33,6 +34,7 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
     .select("id")
     .single();
   const ticketId = (ticket as { id: number } | null)?.id ?? null;
+  await logSystemEvent({ type: "support_ticket", message: `Support ticket #${ticketId ?? "?"} submitted (${sess.role})`, actorEmail: sess.userEmail, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name, detail: { ticketId } });
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { sent: false as const, reason: "not_configured" as const, ticketId };
 
@@ -68,6 +70,9 @@ export async function sendSupportMessage(input: z.infer<typeof supportRequest>) 
       text: `Thanks for reaching out. Your support ticket is #${ticketId ?? "?"}. A person will reply the same business day. If you can't work because of this, reply and say URGENT.\n\nFieldNDesk`,
     }),
   }).catch(() => undefined);
-  if (!res.ok) return { sent: false as const, reason: "send_failed" as const, ticketId };
+  if (!res.ok) {
+    await logSystemEvent({ type: "server_error", level: "error", message: `Support ticket #${ticketId ?? "?"} email send failed (HTTP ${res.status})`, workspaceId: sess.workspace.id, businessName: sess.workspace.business_name });
+    return { sent: false as const, reason: "send_failed" as const, ticketId };
+  }
   return { sent: true as const, ticketId };
 }

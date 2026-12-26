@@ -569,3 +569,52 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   color: var(--accent-bright); font-weight: 700; white-space: nowrap;
   display: inline-flex; align-items: center; min-height: 52px;
 }
+
+/* Trial choice (Rob approved, Dec 26, 2026): two equal-weight cards,
+   onboarding final step + Billing. Neither is the filled-gold
+   primary — same border, surface, and tap area either way. */
+.trial-choice { display: grid; gap: 0.85rem; margin-top: 1rem; }
+.trial-choice-card {
+  position: relative; display: block; width: 100%; max-width: 100%;
+  min-height: 52px; box-sizing: border-box; text-align: left;
+  background: var(--surface); color: var(--text);
+  border: 2px solid var(--accent); border-radius: var(--radius);
+  padding: 1rem 2.6rem 1rem 1.1rem; cursor: pointer; font: inherit;
+}
+.trial-choice-card:hover, .trial-choice-card:focus-visible { background: var(--surface2); }
+.trial-choice-card:disabled { cursor: default; opacity: 0.75; }
+.trial-choice-current { border-color: var(--border-bright); }
+.trial-choice-title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  font-size: 1.2rem; font-weight: 700; line-height: 1.25; color: var(--accent-bright);
+}
+.trial-choice-badge {
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--accent-text); background: var(--accent);
+  border-radius: 999px; padding: 0.15rem 0.55rem;
+}
+.trial-choice-benefits { display: grid; gap: 0.3rem; margin-top: 0.6rem; }
+.trial-choice-benefit {
+  display: flex; gap: 0.5rem; align-items: flex-start;
+  font-size: 0.98rem; line-height: 1.4; min-width: 0; overflow-wrap: anywhere;
+}
+.trial-choice-check { color: var(--accent-bright); font-weight: 700; flex: none; }
+.trial-choice-note {
+  display: block; margin-top: 0.65rem;
+  font-size: 0.92rem; line-height: 1.45; color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.trial-choice-go {
+  position: absolute; right: 1rem; top: 50%; transform: translateY(-50%);
+  font-size: 1.5rem; font-weight: 700; line-height: 1; color: var(--accent);
+}
+/* Dismissible trial banner: text + CTA left, 52px dismiss right. */
+.trial-banner { display: flex; align-items: center; gap: 0.5rem; }
+.trial-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.trial-banner-dismiss {
+  flex: none; width: 52px; height: 52px; min-width: 52px; min-height: 52px;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: none; border-radius: 10px;
+  color: var(--dim); font-size: 1.15rem; cursor: pointer; padding: 0;
+}
+.trial-banner-dismiss:hover, .trial-banner-dismiss:focus-visible { color: var(--text); }

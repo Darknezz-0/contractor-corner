@@ -19,6 +19,8 @@ import { getSyncStatus, listSyncConflicts, resolveSyncConflict } from "@/lib/act
 import { useLoad, useOutbox } from "@/components/outbox-context";
 import { AdvisorAlertsSection, AdvisorPreferencesSection } from "@/components/advisor";
 import { Card, CCMark, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
+import { TrialChoiceCards } from "@/components/trial-choice";
+import { trialChoiceConfirmation } from "@/lib/trial-choice";
 import { downloadTextFile, errText, STATUS_LABEL, todayStr } from "@/lib/helpers";
 import type { Role, SyncConflict } from "@/lib/types";
 import {
@@ -826,6 +828,7 @@ function BillingSection() {
   const billing = useLoad(() => getBillingStatus());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [trialJustStarted, setTrialJustStarted] = useState<string | null>(null);
 
   const go = async (
     fn: () => Promise<{ url: string | null; error?: string | null }>,
@@ -866,7 +869,12 @@ function BillingSection() {
     setBusy(true);
     setError(null);
     try {
-      await startFreeTrial();
+      const r = await startFreeTrial();
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
+      setTrialJustStarted(r.trialEndsAt);
       void billing.reload();
     } catch (e) {
       setError(errText(e));
@@ -912,12 +920,28 @@ function BillingSection() {
         choose to pay, and billing is automatic from then on. Cancelling ends access at
         the period end; your data stays readable and exportable.
       </p>
+      {/* Trial not started: both options, equal weight (Rob approved,
+          Dec 26, 2026) — never just a gold start button. Staying on
+          the free plan is shown as the current state, not a lesser
+          choice hidden under the trial. */}
       {!b.hasSubscription && !b.trialStartedAt && (
-        <div className="mt-2">
-          <PrimaryBtn ariaLabel="Start free two months" disabled={busy} onClick={() => void startTrial()}>
-            {busy ? "Starting…" : "Start free 2 months — no card required"}
-          </PrimaryBtn>
-        </div>
+        <>
+          <p className="mt-3 text-sm" style={{ fontWeight: 700, marginBottom: 0 }}>
+            How do you want to start?
+          </p>
+          <TrialChoiceCards
+            busy={busy}
+            current="free"
+            onPick={(choice) => {
+              if (choice === "trial") void startTrial();
+            }}
+          />
+        </>
+      )}
+      {trialJustStarted && (
+        <p className="notice" role="status">
+          {trialChoiceConfirmation("trial", trialJustStarted)}
+        </p>
       )}
       <ErrBox error={error} />
       {!b.hasSubscription && !b.paymentsOpen && (

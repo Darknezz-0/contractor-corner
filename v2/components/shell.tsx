@@ -18,6 +18,10 @@ import { signOut } from "@/lib/actions/auth";
 import type { Role } from "@/lib/types";
 import type { WorkspaceFeatures } from "@/lib/features";
 import { trialNote, type TrialNoteInput } from "@/lib/trial-note";
+import {
+  trialBannerDismissed,
+  TRIAL_BANNER_DISMISSED_KEY,
+} from "@/lib/trial-choice";
 
 const TABS: {
   href: string;
@@ -58,6 +62,38 @@ function ShellInner({
   const { pendingCount } = useOutbox();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
+  // Trial banner dismissal, remembered per state (not-started /
+  // running / ended) so it never nags: undefined = not read yet
+  // (render nothing rather than flash a dismissed banner).
+  const [bannerDismissedKind, setBannerDismissedKind] = useState<
+    string | null | undefined
+  >(undefined);
+  useEffect(() => {
+    try {
+      setBannerDismissedKind(
+        window.localStorage.getItem(TRIAL_BANNER_DISMISSED_KEY),
+      );
+    } catch {
+      setBannerDismissedKind(null);
+    }
+  }, []);
+  const note = trial ? trialNote(trial) : null;
+  const showTrialBanner =
+    role === "office" &&
+    pathname !== "/admin" &&
+    pathname !== "/setup/billing" &&
+    note != null &&
+    bannerDismissedKind !== undefined &&
+    !trialBannerDismissed(note.kind, bannerDismissedKind);
+  const dismissTrialBanner = () => {
+    if (!note) return;
+    setBannerDismissedKind(note.kind);
+    try {
+      window.localStorage.setItem(TRIAL_BANNER_DISMISSED_KEY, note.kind);
+    } catch {
+      // Storage unavailable: dismissal still holds for this visit.
+    }
+  };
 
   // Every navigation — switching tabs, opening a job, going back —
   // starts the new page at the top: scroll on the change, again after
@@ -153,12 +189,22 @@ function ShellInner({
         )}
       </header>
 
-      {role === "office" && pathname !== "/admin" && pathname !== "/setup/billing" && trial && trialNote(trial) && (
+      {showTrialBanner && note && (
         <div className="trial-banner" role="note">
-          <span>{trialNote(trial)?.text}</span>{" "}
-          <a href="/setup/billing" className="trial-banner-cta">
-            {trialNote(trial)?.cta} ›
-          </a>
+          <span className="trial-banner-text">
+            {note.text}{" "}
+            <a href="/setup/billing" className="trial-banner-cta">
+              {note.cta} ›
+            </a>
+          </span>
+          <button
+            type="button"
+            className="trial-banner-dismiss"
+            aria-label="Dismiss this trial note"
+            onClick={dismissTrialBanner}
+          >
+            ✕
+          </button>
         </div>
       )}
 

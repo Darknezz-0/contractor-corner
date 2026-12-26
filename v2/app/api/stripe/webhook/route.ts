@@ -21,6 +21,7 @@ import {
   findWorkspaceByStripeCustomer,
 } from "@/lib/stripe/subscriptions";
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
+import { logServerError, logSystemEvent } from "@/lib/system-log";
 
 export async function POST(req: Request) {
   let event: Stripe.Event;
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
     const { error: dupeError } = await svc().from("stripe_events")
       .insert({ event_id: event.id, event_type: event.type });
     if (dupeError) return NextResponse.json({ received: true, duplicate: true });
+    await logSystemEvent({ type: "subscription_event", message: `Stripe webhook: ${event.type}`, detail: { eventType: event.type } });
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
@@ -111,7 +113,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ received: true });
   } catch (e) {
-    console.error("Stripe webhook handler failed:", e);
+    await logServerError("Stripe webhook handler failed", e);
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Webhook handler failed." },
       { status: 500 },

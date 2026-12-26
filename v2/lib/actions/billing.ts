@@ -23,6 +23,7 @@ import {
 } from "@/lib/stripe/billing-message";
 import { getAuthAccount, workspaceInTrial, workspaceTrialEndsAt } from "@/lib/db/session";
 import { adminDb, dbError } from "@/lib/db/helpers";
+import { logSystemEvent } from "@/lib/system-log";
 
 /** The workspace's cached subscription state, for Setup → Billing. */
 export async function getBillingStatus() {
@@ -81,6 +82,7 @@ export async function startSubscriptionCheckout(
     console.error(
       `[billing] checkout blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId}, plan ${plan})`,
     );
+    await logSystemEvent({ type: "checkout_failed", level: "warn", message: `Checkout blocked, payments not configured (missing ${missing.join(", ")})`, actorEmail: userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
     return { url: null, sessionId: null, error: notOpen() };
   }
   try {
@@ -92,18 +94,21 @@ export async function startSubscriptionCheckout(
       trialEndsAt,
     });
     if (!url) {
+      await logSystemEvent({ type: "checkout_failed", level: "error", message: "Checkout session created without a URL", actorEmail: userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
       return {
         url: null,
         sessionId: null,
         error: "Checkout didn't open — please try again in a minute.",
       };
     }
+    await logSystemEvent({ type: "checkout_attempt", message: `Checkout opened (${plan})`, actorEmail: userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
     return { url, sessionId, error: null };
   } catch (e) {
     console.error(
       `[billing] checkout failed (workspace ${sess.wsId}, plan ${plan}):`,
       e instanceof Error ? e.message : e,
     );
+    await logSystemEvent({ type: "checkout_failed", level: "error", message: `Checkout failed: ${e instanceof Error ? e.message : "unknown"}`, actorEmail: userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
     return {
       url: null,
       sessionId: null,
@@ -165,11 +170,24 @@ export async function openBillingPortal() {
 export async function startFreeTrial() {
   const sess = await requireSess();
   requireOffice(sess);
+  // Return plain copy instead of throwing: Next redacts thrown
+  // server-action errors in production, which would hide the real
+  // reason behind a generic message (same rule as checkout above).
   if (!sess.isOwner) {
-    throw new Error("Only the business owner can start the free trial.");
+    return {
+      ok: false as const,
+      error: "Only the business owner can start the free trial.",
+      trialStartedAt: null,
+      trialEndsAt: null,
+    };
   }
   if (sess.workspace.trial_started_at) {
-    throw new Error("The free trial was already started for this business.");
+    return {
+      ok: false as const,
+      error: "The free trial was already started for this business.",
+      trialStartedAt: sess.workspace.trial_started_at,
+      trialEndsAt: workspaceTrialEndsAt(sess.workspace)?.toISOString() ?? null,
+    };
   }
   const started = new Date();
   const ends = new Date(started);
@@ -182,6 +200,23 @@ export async function startFreeTrial() {
       updated_at: started.toISOString(),
     })
     .eq("id", sess.wsId);
-  if (error) throw dbError("Starting the free trial", error);
-  return { trialStartedAt: started.toISOString(), trialEndsAt: ends.toISOString() };
+  if (error) {
+    console.error(
+      `[billing] startFreeTrial failed (workspace ${sess.wsId}):`,
+      dbError("Starting the free trial", error).message,
+    );
+    return {
+      ok: false as const,
+      error: "The free trial didn't start — please try again in a minute.",
+      trialStartedAt: null,
+      trialEndsAt: null,
+    };
+  }
+  await logSystemEvent({ type: "trial_started", message: `Free trial started, ends ${ends.toISOString().slice(0, 10)}`, actorEmail: sess.userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name });
+  return {
+    ok: true as const,
+    error: null,
+    trialStartedAt: started.toISOString(),
+    trialEndsAt: ends.toISOString(),
+  };
 }

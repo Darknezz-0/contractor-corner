@@ -15,6 +15,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/env";
+import { logSystemEvent } from "@/lib/system-log";
 import {
   RESET_LINK_EXPIRED,
   RESET_REQUEST_NOTICE,
@@ -75,7 +76,11 @@ export async function signUp(input: z.infer<typeof emailPasswordRequest>) {
       emailRedirectTo: `${appUrl()}/callback`,
     },
   });
-  if (error) fail("/sign-up", error.message);
+  if (error) {
+    await logSystemEvent({ type: "signup_failed", level: "warn", message: `Signup failed: ${error.message}`, actorEmail: args.email });
+    fail("/sign-up", error.message);
+  }
+  await logSystemEvent({ type: "signup", message: data.session ? "Account created (session started)" : "Account created, confirmation email sent", actorEmail: args.email });
   if (!data.session) {
     redirect(
       `/sign-in?notice=${encodeURIComponent(
@@ -147,6 +152,7 @@ export async function requestPasswordReset(input: { email: string }) {
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${appUrl()}/callback?next=/reset-password`,
   });
+  await logSystemEvent({ type: "password_reset_requested", level: error ? "warn" : "info", message: error ? `Password reset request error: ${error.message}` : "Password reset email requested", actorEmail: email });
   if (error && /rate limit|too many/i.test(error.message)) {
     redirect(
       `/forgot-password?error=${encodeURIComponent("Too many reset emails just now. Wait a few minutes, then try again — or use the newest link already in your inbox.")}`,
@@ -184,6 +190,7 @@ export async function updatePassword(input: {
       `/reset-password?error=${encodeURIComponent(resetErrorMessage(error.message))}`,
     );
   }
+  await logSystemEvent({ type: "password_changed", message: "Password changed via reset link", actorEmail: user.email });
   await supabase.auth.signOut();
   redirect(
     `/sign-in?notice=${encodeURIComponent("Your password is updated. Sign in with your new password.")}`,

@@ -17,6 +17,7 @@ import {
   paymentsNotOpenMessage,
 } from "@/lib/stripe/billing-message";
 import { workspaceInTrial } from "@/lib/db/session";
+import { logSystemEvent } from "@/lib/system-log";
 
 export async function POST(req: Request) {
   let sess;
@@ -43,6 +44,7 @@ export async function POST(req: Request) {
       console.error(
         `[billing] checkout API blocked: missing env ${missing.join(", ")} (workspace ${sess.wsId}, plan ${plan})`,
       );
+      await logSystemEvent({ type: "checkout_failed", level: "warn", message: `Checkout API blocked, payments not configured (missing ${missing.join(", ")})`, actorEmail: sess.userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
       return NextResponse.json(
         {
           error: paymentsNotOpenMessage({
@@ -67,12 +69,14 @@ export async function POST(req: Request) {
         { status: 500 },
       );
     }
+    await logSystemEvent({ type: "checkout_attempt", message: `Checkout opened via API (${plan})`, actorEmail: userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name, detail: { plan } });
     return NextResponse.json({ url, sessionId });
   } catch (e) {
     console.error(
       `[billing] checkout API failed (workspace ${sess.wsId}):`,
       e instanceof Error ? e.message : e,
     );
+    await logSystemEvent({ type: "checkout_failed", level: "error", message: `Checkout API failed: ${e instanceof Error ? e.message : "unknown"}`, actorEmail: sess.userEmail, workspaceId: sess.wsId, businessName: sess.workspace.business_name });
     return NextResponse.json(
       {
         error: isBillingConfigError(e)

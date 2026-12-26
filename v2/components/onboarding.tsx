@@ -1,6 +1,10 @@
 // First-run sign-in: account, then a business (claim / create /
 // join), then — for the creator only — the one-screen Advisor
-// questionnaire. Ported from the v2 client (App.tsx Onboarding),
+// questionnaire and the final trial choice (Rob approved, Dec 26,
+// 2026: "Start 2 months free" vs "Stay on the free plan", equal
+// weight; the trial is never automatic and existing users are
+// never forced through the choice). Ported from the v2 client
+// (App.tsx Onboarding),
 // wired to the standalone actions. Joiners always start as Field
 // (the role picker is gone at join time); the office promotes them
 // afterwards in Setup.
@@ -17,6 +21,16 @@ import {
 } from "@/lib/actions/session";
 import { useLoad } from "@/components/outbox-context";
 import { AdvisorQuestionnaire } from "@/components/advisor";
+import { startFreeTrial } from "@/lib/actions/billing";
+import {
+  TrialChoiceCards,
+  TrialChoiceConfirmation,
+} from "@/components/trial-choice";
+import {
+  shouldOfferTrialChoice,
+  TRIAL_BANNER_DISMISSED_KEY,
+  type TrialChoice,
+} from "@/lib/trial-choice";
 import { Card, ErrBox, GhostBtn, LogoFull, PrimaryBtn } from "@/components/ui";
 import { errText } from "@/lib/helpers";
 import type { Role } from "@/lib/types";
@@ -64,6 +78,14 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Final onboarding step: the trial choice, after the questionnaire.
+  const [advisorDone, setAdvisorDone] = useState(false);
+  const [trialPick, setTrialPick] = useState<{
+    choice: TrialChoice;
+    trialEndsAt: string | null;
+  } | null>(null);
+  const [trialBusy, setTrialBusy] = useState(false);
+  const [trialError, setTrialError] = useState<string | null>(null);
 
   const data = session.data;
 
@@ -123,12 +145,82 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
     );
   }
 
-  // Creator-only questionnaire, right after the business is created.
+  // Creator-only questionnaire, right after the business is created,
+  // then the final step: how to start (trial vs free plan). The
+  // choice is offered only to a new business's owner who has not
+  // started a trial — everyone else goes straight to Jobs.
   if (data.stage === "ready" && advisor) {
+    const offerChoice = shouldOfferTrialChoice({
+      isOwner: data.isOwner,
+      trialStartedAt: data.trialStartedAt,
+      subscriptionStatus: data.subscriptionStatus,
+      businessCreatedAt: data.businessCreatedAt,
+    });
+    const pickTrialChoice = async (choice: TrialChoice) => {
+      if (choice === "free") {
+        // They just decided — don't nag them with the banner for it.
+        try {
+          window.localStorage.setItem(TRIAL_BANNER_DISMISSED_KEY, "not-started");
+        } catch {
+          // Storage unavailable: the banner stays dismissible there.
+        }
+        setTrialPick({ choice, trialEndsAt: null });
+        return;
+      }
+      setTrialBusy(true);
+      setTrialError(null);
+      try {
+        const r = await startFreeTrial();
+        if (!r.ok) {
+          setTrialError(r.error);
+          return;
+        }
+        setTrialPick({ choice, trialEndsAt: r.trialEndsAt });
+      } catch (e) {
+        setTrialError(errText(e));
+      } finally {
+        setTrialBusy(false);
+      }
+    };
     return (
       <div className="onboarding-wrap">
         <LogoFull />
-        <AdvisorQuestionnaire onDone={() => router.push("/jobs")} />
+        {trialPick ? (
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.25rem" }}>
+              You&apos;re set
+            </h2>
+            <div className="mt-3">
+              <TrialChoiceConfirmation
+                choice={trialPick.choice}
+                trialEndsAt={trialPick.trialEndsAt}
+                onContinue={() => router.push("/jobs")}
+              />
+            </div>
+          </Card>
+        ) : advisorDone && offerChoice ? (
+          <Card>
+            <h2 className="section-title" style={{ fontSize: "1.35rem" }}>
+              How do you want to start?
+            </h2>
+            <p className="mt-1 text-sm muted">
+              Either way, no card today — and you can change your mind in
+              Setup → Billing.
+            </p>
+            <TrialChoiceCards
+              busy={trialBusy}
+              error={trialError}
+              onPick={(choice) => void pickTrialChoice(choice)}
+            />
+          </Card>
+        ) : (
+          <AdvisorQuestionnaire
+            onDone={() => {
+              if (offerChoice) setAdvisorDone(true);
+              else router.push("/jobs");
+            }}
+          />
+        )}
       </div>
     );
   }

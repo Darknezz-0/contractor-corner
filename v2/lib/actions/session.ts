@@ -37,6 +37,7 @@ import {
   tradeTemplateFor,
   type BusinessSize,
 } from "@/lib/features";
+import { logSystemEvent } from "@/lib/system-log";
 
 const sessionResponse = z.object({
   stage: z.enum(["no_account", "no_business", "ready"]),
@@ -45,7 +46,21 @@ const sessionResponse = z.object({
   businessName: z.string(),
   role: z.enum(["field", "office"]).nullable(),
   claimableBusinessName: z.string().nullable(),
+  // Trial-choice gating (Dec 26, 2026): onboarding's final step is
+  // offered only to a new business's owner who has not started a
+  // trial — existing users are never forced through it.
+  isOwner: z.boolean(),
+  trialStartedAt: z.string().nullable(),
+  subscriptionStatus: z.string().nullable(),
+  businessCreatedAt: z.string().nullable(),
 });
+
+const noBusinessSession = {
+  isOwner: false,
+  trialStartedAt: null,
+  subscriptionStatus: null,
+  businessCreatedAt: null,
+} as const;
 
 export type SessionResponse = z.infer<typeof sessionResponse>;
 
@@ -67,6 +82,7 @@ export async function getSession(): Promise<SessionResponse> {
       businessName: "",
       role: null,
       claimableBusinessName: null,
+      ...noBusinessSession,
     };
   }
   const claimable = await claimableWorkspace().catch(() => null);
@@ -84,6 +100,7 @@ export async function getSession(): Promise<SessionResponse> {
       businessName: "",
       role: null,
       claimableBusinessName: claimable?.business_name ?? null,
+      ...noBusinessSession,
     };
   }
   const membership = await getMembership(account.id);
@@ -95,6 +112,7 @@ export async function getSession(): Promise<SessionResponse> {
       businessName: "",
       role: null,
       claimableBusinessName: claimable?.business_name ?? null,
+      ...noBusinessSession,
     };
   }
   const ws = await getWorkspace(membership.workspace_id);
@@ -105,6 +123,10 @@ export async function getSession(): Promise<SessionResponse> {
     businessName: ws?.business_name ?? "",
     role: membership.role,
     claimableBusinessName: null,
+    isOwner: ws?.owner_account_id === account.id,
+    trialStartedAt: ws?.trial_started_at ?? null,
+    subscriptionStatus: ws?.subscription_status ?? null,
+    businessCreatedAt: ws?.created_at ?? null,
   };
 }
 
@@ -140,7 +162,7 @@ const createBusinessRequest = z.object({
  */
 export async function createBusiness(input: z.infer<typeof createBusinessRequest>) {
   const args = createBusinessRequest.parse(input);
-  const { userId, account } = await getAuthAccount();
+  const { userId, userEmail, account } = await getAuthAccount();
   if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
   if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
@@ -219,6 +241,7 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
     .from("advisor_business_preferences")
     .insert({ workspace_id: wsId })
     .then(() => undefined);
+  await logSystemEvent({ type: "business_created", message: `Business created (${args.trade.trim() || "trade not set"}, ${size})`, actorEmail: userEmail, workspaceId: wsId, businessName: baseRow.business_name });
   return { ok: true as const, workspaceId: wsId, inviteCode: baseRow.invite_code };
 }
 
@@ -234,7 +257,7 @@ const joinBusinessRequest = z.object({
  */
 export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
   const args = joinBusinessRequest.parse(input);
-  const { account } = await getAuthAccount();
+  const { account, userEmail } = await getAuthAccount();
   if (!account) return { ok: false as const, error: "Create your account first." };
   const existing = await getMembership(account.id);
   if (existing) return { ok: false as const, alreadyMember: true as const, error: "You're already part of a business — taking you there." };
@@ -261,6 +284,7 @@ export async function joinBusiness(input: z.infer<typeof joinBusinessRequest>) {
     role: "field",
   });
   if (memErr) return { ok: false as const, error: "Couldn't join the business. Please try again." };
+  await logSystemEvent({ type: "business_joined", message: "Crew member joined via invite code (field role)", actorEmail: userEmail, workspaceId: (ws as { id: number }).id, businessName: (ws as { business_name: string }).business_name });
   return { ok: true as const, businessName: (ws as { business_name: string }).business_name };
 }
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { getAuthAccount } from "@/lib/db/session";
 import { adminDb } from "@/lib/db/helpers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { logSystemEvent } from "@/lib/system-log";
 
 const DEFAULT_ADMINS = [
   "fieldndesk@gmail.com",
@@ -54,6 +55,7 @@ async function audit(adminEmail: string, action: string, target?: string, detail
       target: target ?? null,
       detail: detail ?? null,
     });
+    await logSystemEvent({ type: "admin_action", message: `Admin ${action}${target ? ` → ${target}` : ""}${detail ? ` (${detail})` : ""}`, actorEmail: adminEmail });
   } catch {
     // Audit is best-effort until migration 0011 is confirmed everywhere.
   }
@@ -205,4 +207,32 @@ export async function updateAdminTicket(input: z.infer<typeof ticketUpdate>) {
   if (error) throw new Error(error.message);
   await audit(adminEmail, "ticket_status", `#${args.id}`, args.status);
   return { ok: true as const };
+}
+
+/** System logs for the admin System Logs tab (search/filter/pagination). */
+export async function getSystemLogs(page = 0, search = "", eventType = "all") {
+  await requireAdmin();
+  const db = adminDb();
+  const PAGE = 25;
+  let q = db.from("system_events")
+    .select("id, created_at, level, event_type, message, actor_email, workspace_id, business_name, detail", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(page * PAGE, page * PAGE + PAGE - 1);
+  if (eventType !== "all") q = q.eq("event_type", eventType);
+  const term = search.trim().replace(/[%_,()]/g, " ").trim();
+  if (term) {
+    q = q.or(
+      `message.ilike.%${term}%,business_name.ilike.%${term}%,actor_email.ilike.%${term}%,event_type.ilike.%${term}%`,
+    );
+  }
+  const { data, count, error } = await q;
+  if (error) throw new Error(error.message);
+  return {
+    events: (data ?? []) as {
+      id: number; created_at: string; level: string; event_type: string;
+      message: string; actor_email: string | null; workspace_id: number | null;
+      business_name: string | null; detail: Record<string, unknown>;
+    }[],
+    total: count ?? 0, page, pageSize: PAGE,
+  };
 }
