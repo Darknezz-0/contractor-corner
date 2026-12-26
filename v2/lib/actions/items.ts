@@ -394,3 +394,42 @@ export async function addLineItemFromPriceBook(
   );
   return { id: row.id, status: pbStatus };
 }
+
+const resetEstimateRequest = z.object({ jobId: z.number().int() });
+
+/**
+ * Clears every estimate line item (draft + approved) so the office can
+ * start the estimate over — changed minds shouldn't need one-by-one
+ * deletes. Office only. Blocked when invoices exist (the estimate and
+ * the invoice would disagree; edit lines individually instead).
+ * Issued/frozen estimate copies are never touched.
+ */
+export async function resetEstimate(input: z.infer<typeof resetEstimateRequest>) {
+  const args = resetEstimateRequest.parse(input);
+  const sess = await requireSess();
+  requireOffice(sess);
+  await getJobRow(sess, args.jobId);
+  const client = await db();
+  const { data: invs, error: invErr } = await client
+    .from("invoices")
+    .select("id")
+    .eq("job_id", args.jobId)
+    .eq("workspace_id", sess.wsId)
+    .limit(1);
+  if (invErr) throw dbError("Checking the job's invoices", invErr);
+  if (invs && invs.length > 0) {
+    throw new Error(
+      "This job already has an invoice, so the estimate can't be wiped — the invoice was built from it. Edit or remove lines one at a time instead; the issued invoice copy won't change.",
+    );
+  }
+  const { data: removed, error } = await client
+    .from("line_items")
+    .delete()
+    .eq("job_id", args.jobId)
+    .eq("workspace_id", sess.wsId)
+    .select("id");
+  if (error) throw dbError("Resetting the estimate", error);
+  const count = (removed ?? []).length;
+  await logEvent(sess, args.jobId, "item_removed", `Estimate reset — ${count} line item${count === 1 ? "" : "s"} cleared to start over`);
+  return { ok: true as const, removed: count };
+}

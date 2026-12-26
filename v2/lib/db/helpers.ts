@@ -45,16 +45,20 @@ export const JOB_STATUSES = [
   "cancelled",
 ] as const;
 
+// Forward steps AND honest back-steps: mistakes and changed minds are
+// normal, so a job can step back (quoted -> lead, done -> in progress)
+// or be cancelled from any working stage. Money stages stay guarded:
+// invoiced/paid only step between themselves and done, never vanish.
 export const TRANSITIONS: Record<JobStatus, JobStatus[]> = {
-  lead: ["quoted", "scheduled", "cancelled"],
-  quoted: ["scheduled", "lead", "cancelled"],
-  scheduled: ["in_progress", "quoted", "cancelled"],
-  in_progress: ["done", "scheduled"],
-  done: ["invoiced", "in_progress"],
-  invoiced: ["paid", "done"],
+  lead: ["quoted", "scheduled", "in_progress", "done", "cancelled"],
+  quoted: ["scheduled", "in_progress", "done", "lead", "cancelled"],
+  scheduled: ["in_progress", "done", "quoted", "lead", "cancelled"],
+  in_progress: ["done", "scheduled", "quoted", "cancelled"],
+  done: ["invoiced", "in_progress", "scheduled", "quoted", "cancelled"],
+  invoiced: ["paid", "done", "in_progress"],
   // A paid job can step back to invoiced when a refund reopens a balance.
-  paid: ["invoiced"],
-  cancelled: ["lead"],
+  paid: ["invoiced", "done"],
+  cancelled: ["lead", "quoted", "scheduled"],
 };
 
 /** Throw a plain-language error from a Supabase failure. */

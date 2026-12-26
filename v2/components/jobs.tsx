@@ -280,7 +280,7 @@ export function JobsView() {
         <h2 className="page-title">Jobs</h2>
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
       </div>
-      <p className="page-subtitle">Every job from lead to paid. Tap a job to open it.</p>
+      <p className="page-subtitle">Every job from lead to paid. Open a job, edit its details, or jump straight to the estimate — your call.</p>
 
       {notice && <p className="notice" role="status">{notice}</p>}
 
@@ -308,7 +308,7 @@ export function JobsView() {
           {queuedJobs.map((c) => (
             <li key={c.clientId}>
               <Card className="card-dashed">
-                <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, margin: 0 }}>
                   {String(c.payload.title ?? "New job")}
                 </p>
                 <p className="mt-1 text-sm warn-text" style={{ fontWeight: 600, margin: 0 }}>
@@ -345,7 +345,7 @@ export function JobsView() {
         </div>
       ) : visible.length === 0 ? (
         <Card className="center">
-          <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+          <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, margin: 0 }}>
             No jobs here yet
           </p>
           <p className="mt-1 text-sm muted">
@@ -366,7 +366,7 @@ export function JobsView() {
                   style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer" }}
                 >
                   <div className="row-between">
-                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, margin: 0, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                       {j.title}
                     </p>
                     <StatusChip status={j.status} />
@@ -399,13 +399,27 @@ export function JobsView() {
                   </div>
                 </button>
                 <div className="mt-2 row-wrap">
+                  <PrimaryBtn
+                    ariaLabel={`Open job ${j.title}`}
+                    onClick={() => router.push(`/jobs/${j.id}`)}
+                  >
+                    Open job
+                  </PrimaryBtn>
+                  {role === "office" && (
+                    <GhostBtn
+                      ariaLabel={`Edit details for ${j.title}`}
+                      onClick={() => router.push(`/jobs/${j.id}?section=details`)}
+                    >
+                      Edit details
+                    </GhostBtn>
+                  )}
                   {!j.archived && (
-                    <PrimaryBtn
-                      ariaLabel={`Start estimate for ${j.title}`}
+                    <GhostBtn
+                      ariaLabel={`Estimate for ${j.title}`}
                       onClick={() => router.push(`/jobs/${j.id}?section=estimate`)}
                     >
                       Estimate
-                    </PrimaryBtn>
+                    </GhostBtn>
                   )}
                   {role === "field" && j.status === "scheduled" && (
                     <GhostBtn onClick={() => void quickStatus(j, "in_progress")}>Start job</GhostBtn>

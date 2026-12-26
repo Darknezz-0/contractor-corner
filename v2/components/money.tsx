@@ -181,7 +181,7 @@ export function MoneyView() {
               <li key={u.invoiceId}>
                 <Card className="row-between-center">
                   <div>
-                    <p className="font-display" style={{ fontSize: "1.125rem", lineHeight: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                    <p className="font-display" style={{ fontSize: "1.125rem", lineHeight: "1.25rem", fontWeight: 600, margin: 0 }}>
                       {u.number} · {u.jobTitle}
                     </p>
                     <p className="text-sm muted" style={{ margin: 0 }}>

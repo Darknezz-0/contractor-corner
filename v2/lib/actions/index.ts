@@ -31,6 +31,7 @@ export {
   archiveJob,
   restoreJob,
   deleteJob,
+  duplicateJob, // NEW
 } from "./jobs";
 export {
   saveLineItem,
@@ -41,6 +42,7 @@ export {
   addPhoto,
   deletePhoto,
   addLineItemFromPriceBook,
+  resetEstimate, // NEW
 } from "./items";
 export {
   issueEstimate,

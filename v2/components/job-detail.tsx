@@ -7,13 +7,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getJob, archiveJob, changeJobStatus, deleteJob, restoreJob, saveJob } from "@/lib/actions/jobs";
+import { getJob, archiveJob, changeJobStatus, deleteJob, duplicateJob, restoreJob, saveJob } from "@/lib/actions/jobs";
 import {
   addLineItemFromPriceBook,
   addVoiceNote,
   deleteCost,
   deleteLineItem,
   deletePhoto,
+  resetEstimate,
   saveLineItem,
 } from "@/lib/actions/items";
 import { createInvoice, issueEstimate, recordPayment, recordRefund, updateInvoiceStatus } from "@/lib/actions/money";
@@ -219,6 +220,7 @@ export function JobDetail({
   // HandOff-style project rail: the job page is one long scroll, so a
   // sticky jump nav under the header takes you straight to a section.
   const jumpSections: { id: string; label: string }[] = [
+    ...(role === "office" ? [{ id: "details", label: "Job details" }] : []),
     { id: "estimate", label: "Estimate" },
     { id: "photos", label: "Photos" },
     { id: "notes", label: "Field notes" },
@@ -230,6 +232,7 @@ export function JobDetail({
         ]
       : []),
     { id: "history", label: "History" },
+    ...(role === "office" ? [{ id: "manage", label: "Archive / delete" }] : []),
   ];
   const jumpTo = (id: string) => {
     document.getElementById(`jobsec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -277,7 +280,7 @@ export function JobDetail({
           estimate/dictate buttons up here. The jump nav above reaches
           either section in one tap. */}
       <Card className="card-accent-border">
-        <p className="section-title" style={{ fontSize: "1rem" }}>Next step</p>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Job status — {STATUS_LABEL[j.status]}</p>
         <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role)}</p>
         {!j.archived && j.allowedNext.length > 0 && (
           <div className="mt-3 row-wrap">
@@ -294,12 +297,28 @@ export function JobDetail({
           </div>
         )}
         <p className="mt-2 text-xs muted">
-          Jobs move lead → quoted → scheduled → in progress → done → invoiced → paid. Only the
-          steps that make sense from “{STATUS_LABEL[j.status]}” are shown.
+          Jobs usually move lead → quoted → scheduled → in progress → done → invoiced → paid,
+          but mistakes happen: you can also step back or cancel from here. Nothing is locked in.
         </p>
       </Card>
 
+      {role === "office" && (
+        <JobActionsCard
+          jobId={jobId}
+          data={d}
+          onJump={jumpTo}
+          onChange={() => void detail.reload()}
+          onDuplicated={(id) => router.push(`/jobs/${id}`)}
+        />
+      )}
+
       {role === "office" && <JobValueCard data={d} role={role} />}
+
+      {role === "office" && (
+        <div id="jobsec-details" className="jobsec">
+          <EditJobSection data={d} onChange={() => void detail.reload()} />
+        </div>
+      )}
 
       <div id="jobsec-estimate" className="jobsec">
         <QuoteSection
@@ -333,9 +352,94 @@ export function JobDetail({
       <div id="jobsec-history" className="jobsec">
         <HistorySection data={d} />
       </div>
-      {role === "office" && <EditJobSection data={d} onChange={() => void detail.reload()} />}
-      {role === "office" && <JobSettingsSection jobId={jobId} data={d} onDeleted={onBack} onChange={() => void detail.reload()} />}
+      {role === "office" && (
+        <div id="jobsec-manage" className="jobsec">
+          <JobSettingsSection jobId={jobId} data={d} onDeleted={onBack} onChange={() => void detail.reload()} />
+        </div>
+      )}
     </div>
+  );
+}
+
+
+// --- Job actions (not estimate-gated) ------------------------------------------
+
+function JobActionsCard({
+  jobId,
+  data,
+  onJump,
+  onChange,
+  onDuplicated,
+}: {
+  jobId: number;
+  data: JobDetailData;
+  onJump: (id: string) => void;
+  onChange: () => void;
+  onDuplicated: (id: number) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const j = data.job;
+  const run = async (fn: () => Promise<unknown>, after?: (r: never) => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fn();
+      after?.(r as never);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <p className="section-title" style={{ fontSize: "1rem" }}>Job actions</p>
+      <p className="mt-1 text-sm muted">
+        Fix a mistake or change your mind anytime — you don&apos;t have to go through the
+        estimate to touch this job.
+      </p>
+      <ErrBox error={error} />
+      <div className="mt-2 row-wrap">
+        <PrimaryBtn ariaLabel="Edit job details" onClick={() => onJump("details")}>
+          Edit details
+        </PrimaryBtn>
+        <GhostBtn ariaLabel="Go to the estimate" onClick={() => onJump("estimate")}>
+          Estimate
+        </GhostBtn>
+        <GhostBtn
+          ariaLabel="Duplicate this job"
+          disabled={busy}
+          onClick={() => void run(() => duplicateJob({ jobId }), (r: { id: number }) => onDuplicated(r.id))}
+        >
+          {busy ? "Working…" : "Duplicate job"}
+        </GhostBtn>
+        {j.archived ? (
+          <GhostBtn
+            ariaLabel="Bring this job back from the archive"
+            disabled={busy}
+            onClick={() => void run(() => restoreJob({ jobId }), onChange)}
+          >
+            Bring it back
+          </GhostBtn>
+        ) : (
+          <GhostBtn
+            ariaLabel="Archive this job"
+            disabled={busy}
+            onClick={() => void run(() => archiveJob({ jobId }), onChange)}
+          >
+            Archive
+          </GhostBtn>
+        )}
+        <GhostBtn ariaLabel="Delete options for this job" onClick={() => onJump("manage")}>
+          Delete…
+        </GhostBtn>
+      </div>
+      <p className="mt-2 text-xs muted">
+        Duplicate copies the customer, details and estimate items into a fresh lead — invoices,
+        payments, costs and photos stay on this job only.
+      </p>
+    </Card>
   );
 }
 
@@ -623,6 +727,10 @@ function QuoteSection({
         </ul>
       )}
 
+      {role === "office" && data.lineItems.length > 0 && (
+        <EstimateReviseCard jobId={jobId} data={data} onChange={onChange} />
+      )}
+
       <LineItemForm jobId={jobId} role={role} onDone={onChange} />
 
       {data.features.priceBook && bookItems.length > 0 && (
@@ -718,12 +826,68 @@ function QuoteSection({
   );
 }
 
+
+function EstimateReviseCard({ jobId, data, onChange }: { jobId: number; data: JobDetailData; onChange: () => void }) {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const hasInvoice = data.invoices.length > 0;
+  const hasFrozen = data.documents.some((doc) => doc.kind === "estimate");
+  const reset = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await resetEstimate({ jobId });
+      setNotice(`Estimate cleared — ${r.removed} line${r.removed === 1 ? "" : "s"} removed. Start fresh above.`);
+      setConfirmReset(false);
+      onChange();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <p className="section-title" style={{ fontSize: "1rem" }}>Changed your mind?</p>
+      <p className="mt-1 text-sm muted">
+        Every line above can be edited or removed — the total updates right away.
+        {hasFrozen
+          ? " The issued estimate copy the customer got stays frozen; issue again to freeze a new copy."
+          : ""}
+        {hasInvoice
+          ? " This job has an invoice, so the estimate can't be wiped whole — edit lines one at a time; the issued invoice won't change."
+          : " Or wipe the whole estimate and start over:"}
+      </p>
+      <ErrBox error={error} />
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {!hasInvoice &&
+        (confirmReset ? (
+          <div className="mt-2 row-wrap">
+            <p className="text-sm">Remove all {data.lineItems.length} estimate lines? This can&apos;t be undone.</p>
+            <PrimaryBtn ariaLabel="Confirm reset estimate" disabled={busy} onClick={() => void reset()}>
+              {busy ? "Clearing…" : "Yes, reset it"}
+            </PrimaryBtn>
+            <GhostBtn onClick={() => setConfirmReset(false)}>Keep my estimate</GhostBtn>
+          </div>
+        ) : (
+          <div className="mt-2">
+            <GhostBtn ariaLabel="Reset the whole estimate" onClick={() => setConfirmReset(true)}>
+              Reset estimate…
+            </GhostBtn>
+          </div>
+        ))}
+    </Card>
+  );
+}
+
 function FrozenDocCard({ doc }: { doc: FrozenDoc }) {
   const [open, setOpen] = useState(false);
   return (
     <Card>
       <div className="row-between">
-        <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+        <p className="font-display" style={{ fontSize: "1.125rem", fontWeight: 600, margin: 0 }}>
           {doc.number} · {money(doc.totalCents)}
         </p>
         <span className="tag">Frozen copy</span>
@@ -758,6 +922,7 @@ function FrozenDocCard({ doc }: { doc: FrozenDoc }) {
 }
 
 function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem; role: Role; onDone: () => void }) {
+  const [description, setDescription] = useState(item.description);
   const [price, setPrice] = useState(item.unitPriceCents > 0 ? (item.unitPriceCents / 100).toFixed(2) : "");
   const [qty, setQty] = useState(String(item.qty));
   const [error, setError] = useState<string | null>(null);
@@ -770,7 +935,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
       await saveLineItem({
         id: item.id,
         jobId,
-        description: item.description,
+        description: description.trim() || item.description,
         qty: Number(qty) || 1,
         unitPriceCents: parseDollars(price) ?? 0,
         kind: item.kind,
@@ -815,7 +980,12 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
         {role === "office" && item.unitPriceCents === 0 ? " · no price was stated — check this line" : ""}
       </p>
       {role === "office" ? (
-        <div className="mt-2 form-row">
+        <div className="mt-2 form-stack">
+          <div>
+            <label className="label" htmlFor={`draft-desc-${item.id}`}>Description (fix any mistake)</label>
+            <input id={`draft-desc-${item.id}`} className="input" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+        <div className="form-row">
           <div style={{ width: "5rem" }}>
             <label className="label" htmlFor={`draft-qty-${item.id}`}>Qty</label>
             <input id={`draft-qty-${item.id}`} className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
@@ -831,6 +1001,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
             Reject
           </GhostBtn>
         </div>
+        </div>
       ) : (
         <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>Waiting for the office to review.</p>
       )}
@@ -841,6 +1012,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
 
 function ApprovedRow({ jobId, item, index, role, onDone }: { jobId: number; item: LineItem; index: number; role: Role; onDone: () => void }) {
   const [editing, setEditing] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -864,6 +1036,7 @@ function ApprovedRow({ jobId, item, index, role, onDone }: { jobId: number; item
           jobId={jobId}
           role={role}
           initial={item}
+          onCancel={() => setEditing(false)}
           onDone={() => {
             setEditing(false);
             onDone();
@@ -897,11 +1070,19 @@ function ApprovedRow({ jobId, item, index, role, onDone }: { jobId: number; item
               </GhostBtn>
             </>
           )}
-          {role === "office" && (
-            <GhostBtn ariaLabel={`Remove line item ${item.description}`} disabled={busy} onClick={() => void del()}>
-              ✕
-            </GhostBtn>
-          )}
+          {role === "office" &&
+            (confirmRemove ? (
+              <>
+                <PrimaryBtn ariaLabel={`Confirm remove line item ${item.description}`} disabled={busy} onClick={() => void del()}>
+                  {busy ? "Removing…" : "Remove it"}
+                </PrimaryBtn>
+                <GhostBtn onClick={() => setConfirmRemove(false)}>Keep</GhostBtn>
+              </>
+            ) : (
+              <GhostBtn ariaLabel={`Remove line item ${item.description}`} disabled={busy} onClick={() => setConfirmRemove(true)}>
+                Remove
+              </GhostBtn>
+            ))}
         </div>
       </Card>
       <ErrBox error={error} />
@@ -914,11 +1095,13 @@ function LineItemForm({
   role,
   initial,
   onDone,
+  onCancel,
 }: {
   jobId: number;
   role: Role;
   initial?: LineItem;
   onDone: () => void;
+  onCancel?: () => void;
 }) {
   const [description, setDescription] = useState(initial?.description ?? "");
   const [qty, setQty] = useState(initial ? String(initial.qty) : "1");
@@ -994,6 +1177,7 @@ function LineItemForm({
           </div>
         </div>
         <ErrBox error={error} />
+        <div className="row-wrap">
         <PrimaryBtn submit ariaLabel={initial ? "Save line item changes" : "Add line item"} disabled={busy}>
           {busy
             ? "Saving…"
@@ -1003,6 +1187,8 @@ function LineItemForm({
                 ? "Add item"
                 : "Send to office for review"}
         </PrimaryBtn>
+        {onCancel && <GhostBtn onClick={onCancel}>Cancel</GhostBtn>}
+        </div>
       </form>
     </Card>
   );
@@ -1420,7 +1606,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                 <Card>
                   <div className="row-between">
                     <div>
-                      <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
+                      <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, margin: 0 }}>
                         {inv.number} · {money(inv.totalCents)}
                       </p>
                       <p className="text-sm muted" style={{ margin: "0.125rem 0 0" }}>
@@ -1430,7 +1616,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
                         {inv.dueDate ? ` · Due ${inv.dueDate}` : ""}
                       </p>
                     </div>
-                    <span className="tag" style={{ textTransform: "uppercase" }}>{displayStatus}</span>
+                    <span className="tag" style={{  }}>{displayStatus}</span>
                   </div>
                   {frozen && (
                     <div className="mt-2">

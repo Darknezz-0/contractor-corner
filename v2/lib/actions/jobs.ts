@@ -490,3 +490,49 @@ export async function deleteJob(input: z.infer<typeof jobIdRequest>) {
   }
   return { ok: true as const };
 }
+
+/**
+ * Duplicates a job as a fresh lead: same customer, title + " (copy)",
+ * description, address, and estimate line items. Invoices, payments,
+ * costs, photos and history do NOT copy — the copy starts clean.
+ * Office only; counts toward the free-tier job limit like any new job.
+ */
+export async function duplicateJob(input: z.infer<typeof jobIdRequest>) {
+  const args = jobIdRequest.parse(input);
+  const sess = await requireSess();
+  requireOffice(sess);
+  const client = await db();
+  const job = await getJobRow(sess, args.jobId);
+  await assertFreeJobLimit(sess, client);
+  const newId = await applyJobCreate(sess, {
+    customerId: job.customer_id,
+    title: `${job.title} (copy)`.slice(0, 160),
+    description: job.description,
+    address: job.address,
+    scheduledDate: null,
+  });
+  const { data: items, error: iErr } = await client
+    .from("line_items")
+    .select("*")
+    .eq("job_id", job.id)
+    .eq("workspace_id", sess.wsId)
+    .order("id", { ascending: true });
+  if (iErr) throw dbError("Copying the estimate items", iErr);
+  const rows = ((items ?? []) as LineItemRow[]).map((i) => ({
+    workspace_id: sess.wsId,
+    job_id: newId,
+    description: i.description,
+    qty: i.qty,
+    unit_price_cents: i.unit_price_cents,
+    kind: i.kind,
+    source: i.source,
+    status: i.status,
+    price_book_version: i.price_book_version,
+  }));
+  if (rows.length > 0) {
+    const { error } = await client.from("line_items").insert(rows);
+    if (error) throw dbError("Copying the estimate items", error);
+  }
+  await logEvent(sess, newId, "created", `Duplicated from job #${job.id} (${job.title})`);
+  return { id: newId };
+}
