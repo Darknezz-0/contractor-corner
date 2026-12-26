@@ -17,7 +17,9 @@ const MENU_ROUTES: Record<string, string> = {
   "/money": "app/(app)/money/page.tsx",
   "/prices": "app/(app)/prices/page.tsx",
   "/setup": "app/(app)/setup/page.tsx",
-  "/help": "app/help/page.tsx",
+  // Help & support goes to the in-app support page (ticket flow),
+  // not the public /help page (Dec 26, 2026).
+  "/setup/help": "app/(app)/setup/help/page.tsx",
   "/admin": "app/(app)/admin/page.tsx",
 };
 

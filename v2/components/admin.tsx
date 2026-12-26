@@ -7,7 +7,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminLoginHelp, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
+import { adminLoginHelp, getActivationFunnel, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
+import { buildFunnel } from "@/lib/funnel";
 import { SYSTEM_EVENT_TYPES } from "@/lib/system-log-core";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
 import { errText } from "@/lib/helpers";
@@ -32,6 +33,13 @@ export function AdminView() {
   const [logPage, setLogPage] = useState(0);
   const [logSearch, setLogSearch] = useState("");
   const [logType, setLogType] = useState("all");
+  const [funnel, setFunnel] = useState<Awaited<ReturnType<typeof getActivationFunnel>> | null>(null);
+  useEffect(() => {
+    if (tab !== "Dashboard" || funnel) return;
+    let live = true;
+    getActivationFunnel().then((d) => { if (live) setFunnel(d); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [tab, funnel]);
   useEffect(() => {
     if (tab !== "System Logs") return;
     let live = true;
@@ -139,6 +147,32 @@ export function AdminView() {
             {t.trialEndingSoon > 0 && (
               <p className="mt-2 text-sm" role="alert">
                 ⚠ {t.trialEndingSoon} trial{t.trialEndingSoon === 1 ? "" : "s"} ending within 3 days
+              </p>
+            )}
+          </Card>
+          <Card>
+            <p className="text-sm" style={{ margin: 0, fontWeight: 600 }}>Activation funnel (all-time, aggregate)</p>
+            {!funnel && <p className="mt-1 text-sm muted">Loading funnel…</p>}
+            {funnel && buildFunnel(funnel.counts).map((s) => (
+              <p key={s.key} className="mt-1 text-sm" style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+                <span>{s.label}</span>
+                <span>
+                  <strong>{s.count}</strong>
+                  {s.fromPreviousPct != null && <span className="muted"> · {s.fromPreviousPct}% of previous</span>}
+                  {s.key !== "signups" && s.fromSignupsPct != null && <span className="muted"> · {s.fromSignupsPct}% of signups</span>}
+                </span>
+              </p>
+            ))}
+            {funnel && (
+              <p className="mt-2 text-xs muted">
+                {funnel.issuedEstimates} estimate{funnel.issuedEstimates === 1 ? "" : "s"} issued to customers.
+                Signups include crew members who joined an existing business, so step percentages are a guide, not a strict cohort.
+                {funnel.distinctTruncated && " Job/estimate business counts hit the scan cap and may undercount."}
+                {funnel.events.signup != null && (
+                  <> Since event logging began: {funnel.events.signup} signups, {funnel.events.businessCreated ?? 0} businesses created,{" "}
+                  {funnel.events.trialStarted ?? 0} trials started, {funnel.events.checkoutAttempt ?? 0} checkout attempts,{" "}
+                  {funnel.events.subscriptionEvent ?? 0} subscription events.</>
+                )}
               </p>
             )}
           </Card>

@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import Script from "next/script";
 import { StaleGuard } from "@/components/stale-guard";
+import { CookieConsentBanner } from "@/components/cookie-consent";
+import { OfflineBanner } from "@/components/offline-banner";
 
 export const metadata: Metadata = {
   title: "FieldNDesk",
@@ -14,12 +15,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <Script src="https://www.googletagmanager.com/gtag/js?id=G-YFDN00VLMK" strategy="afterInteractive" />
-        <Script id="google-analytics" strategy="afterInteractive">
-          {`window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-YFDN00VLMK');`}
-        </Script>
+        {/* Google Analytics loads inside CookieConsentBanner, only
+            after the visitor accepts analytics cookies. */}
         <StaleGuard />
+        <OfflineBanner />
         {children}
+        <CookieConsentBanner />
       </body>
     </html>
   );

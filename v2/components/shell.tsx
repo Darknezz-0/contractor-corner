@@ -34,7 +34,7 @@ const TABS: {
   { href: "/customers", label: "Customers", match: (p) => p === "/customers" },
   { href: "/money", label: "Money", officeOnly: true, feature: "moneyView", match: (p) => p === "/money" },
   { href: "/prices", label: "Prices", officeOnly: true, feature: "priceBook", match: (p) => p === "/prices" },
-  { href: "/setup", label: "Setup", match: (p) => p === "/setup" || p.startsWith("/setup/") },
+  { href: "/setup", label: "Setup", match: (p) => p === "/setup" || (p.startsWith("/setup/") && p !== "/setup/help") },
 ];
 
 function ShellInner({
@@ -62,6 +62,14 @@ function ShellInner({
   const { pendingCount } = useOutbox();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
   // Trial banner dismissal, remembered per state (not-started /
   // running / ended) so it never nags: undefined = not read yet
   // (render nothing rather than flash a dismissed banner).
@@ -115,6 +123,7 @@ function ShellInner({
 
   return (
     <div ref={rootRef} id="cc-app-root" className="cc-root">
+      <a href="#cc-main" className="skip-link">Skip to main content</a>
       <header className="cc-header">
         <div className="cc-header-inner">
           <CCMark size={38} />
@@ -146,14 +155,15 @@ function ShellInner({
               className="cc-menu-btn"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
+              aria-controls="cc-main-menu"
               onClick={() => setMenuOpen((o) => !o)}
             >
-              {menuOpen ? "✕" : "☰"}
+              <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
             </button>
           )}
         </div>
         {menuOpen && pathname !== "/admin" && (
-          <nav aria-label="Main menu" className="cc-menu">
+          <nav id="cc-main-menu" aria-label="Main menu" className="cc-menu">
             {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
               <Link
                 key={t.href}
@@ -170,8 +180,8 @@ function ShellInner({
                 Billing / Subscription
               </a>
             )}
-            <a href="/help" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
-              Help
+            <a href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+              Help &amp; support
             </a>
             {isPlatformAdmin && (
               <a href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
@@ -208,7 +218,7 @@ function ShellInner({
         </div>
       )}
 
-      <main className="cc-main">{children}</main>
+      <main id="cc-main" className="cc-main" tabIndex={-1}>{children}</main>
 
     </div>
   );

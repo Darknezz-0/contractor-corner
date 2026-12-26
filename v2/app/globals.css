@@ -618,3 +618,47 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   color: var(--dim); font-size: 1.15rem; cursor: pointer; padding: 0;
 }
 .trial-banner-dismiss:hover, .trial-banner-dismiss:focus-visible { color: var(--text); }
+
+/* --- Accessibility + consent + offline (Dec 26, 2026) --- */
+/* Skip link: hidden until keyboard focus, then gold on black. */
+.skip-link {
+  position: absolute; left: 1rem; top: -4rem; z-index: 60;
+  background: var(--accent); color: var(--accent-text);
+  font-weight: 700; text-decoration: none;
+  padding: 0.75rem 1rem; border-radius: 0 0 10px 10px;
+  transition: top 0.15s ease;
+}
+.skip-link:focus-visible { top: 0; outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Offline honesty banner: amber note, plain words, never an error red. */
+.offline-banner {
+  max-width: 48rem; margin: 0.75rem auto 0; width: calc(100% - 2rem);
+  border: 1px solid var(--warn); border-radius: var(--radius);
+  background: var(--surface2); color: var(--text);
+  padding: 0.65rem 0.85rem; font-size: 0.95rem; line-height: 1.45;
+}
+/* Cookie consent: fixed bottom card, equal-weight choices, 52px taps. */
+.cookie-banner {
+  position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 50;
+  max-width: 46rem; margin: 0 auto;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  padding: 1rem;
+}
+.cookie-banner-text { margin: 0; font-size: 0.95rem; line-height: 1.5; }
+.cookie-banner-text a { font-weight: 700; }
+.cookie-banner-actions {
+  display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem;
+}
+.cookie-banner-btn {
+  flex: 1 1 10rem; min-height: 52px; padding: 0.65rem 1rem; border-radius: 10px;
+  font-size: 1rem; cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

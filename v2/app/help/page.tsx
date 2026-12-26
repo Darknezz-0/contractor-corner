@@ -34,9 +34,15 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     ],
   },
   {
+    title: "Working offline",
+    lines: [
+      "Most of FieldNDesk needs a connection. If you lose signal, you'll see an offline note at the top of the screen. Captures you save on your phone \u2014 jobs, customers, photos and notes \u2014 stay on the phone and sync automatically when you're back online. Signing in, estimates, invoices and payments need a connection.",
+    ],
+  },
+  {
     title: "Still stuck?",
     lines: [
-      "Inside the app, open Setup \u2192 Help and use the support chat \u2014 quick answers first, and Talk to a person if it can't help. You'll get a ticket number right away and a reply the same business day.",
+      "Inside the app, tap the \u2630 menu, then Help & support, and use the support chat \u2014 quick answers first, and Talk to a person if it can't help. You'll get a ticket number right away and a reply the same business day.",
     ],
   },
 ];

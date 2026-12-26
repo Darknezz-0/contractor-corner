@@ -236,3 +236,70 @@ export async function getSystemLogs(page = 0, search = "", eventType = "all") {
     total: count ?? 0, page, pageSize: PAGE,
   };
 }
+
+/**
+ * Activation funnel (Dec 26, 2026): signup → business → first job →
+ * estimate → trial → paid, as aggregate counts only. Table counts are
+ * all-time; the system_events counts only cover the period since
+ * event logging began, so they are reported separately and labeled.
+ * Admin-gated like every other action here; no per-person rows.
+ */
+export async function getActivationFunnel() {
+  await requireAdmin();
+  const db = adminDb();
+  const DISTINCT_CAP = 20000;
+  const distinctWorkspaces = async (table: string) => {
+    const { data, error } = await db
+      .from(table)
+      .select("workspace_id")
+      .limit(DISTINCT_CAP);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as { workspace_id: number }[];
+    return {
+      count: new Set(rows.map((r) => r.workspace_id)).size,
+      truncated: rows.length >= DISTINCT_CAP,
+    };
+  };
+  const eventCount = async (type: string) => {
+    const { count, error } = await db
+      .from("system_events")
+      .select("id", { count: "exact", head: true })
+      .eq("event_type", type);
+    if (error) return null; // logging table may not exist yet everywhere
+    return count ?? 0;
+  };
+  const [signups, businesses, trialStarted, paid, firstJob, estimate, issuedEstimates,
+    evSignup, evBusiness, evTrial, evCheckout, evSubscription] = await Promise.all([
+    db.from("accounts").select("id", { count: "exact", head: true }),
+    db.from("workspaces").select("id", { count: "exact", head: true }),
+    db.from("workspaces").select("id", { count: "exact", head: true }).not("trial_started_at", "is", null),
+    db.from("workspaces").select("id", { count: "exact", head: true }).eq("subscription_status", "active"),
+    distinctWorkspaces("jobs"),
+    distinctWorkspaces("line_items"),
+    db.from("documents").select("id", { count: "exact", head: true }).eq("kind", "estimate"),
+    eventCount("signup"),
+    eventCount("business_created"),
+    eventCount("trial_started"),
+    eventCount("checkout_attempt"),
+    eventCount("subscription_event"),
+  ]);
+  return {
+    counts: {
+      signups: signups.count ?? 0,
+      businesses: businesses.count ?? 0,
+      withFirstJob: firstJob.count,
+      withEstimate: estimate.count,
+      trialStarted: trialStarted.count ?? 0,
+      paid: paid.count ?? 0,
+    },
+    issuedEstimates: issuedEstimates.count ?? 0,
+    distinctTruncated: firstJob.truncated || estimate.truncated,
+    events: {
+      signup: evSignup,
+      businessCreated: evBusiness,
+      trialStarted: evTrial,
+      checkoutAttempt: evCheckout,
+      subscriptionEvent: evSubscription,
+    },
+  };
+}
