@@ -4,7 +4,12 @@
 // The subscription itself is recorded by the webhook, not here.
 
 import { NextResponse } from "next/server";
-import { requireOffice, requireSess, getAuthAccount } from "@/lib/db/session";
+import {
+  requireOffice,
+  requireSess,
+  getAuthAccount,
+  workspaceTrialEndsAt,
+} from "@/lib/db/session";
 import { createCheckoutSession } from "@/lib/stripe/subscriptions";
 
 export async function POST(req: Request) {
@@ -33,6 +38,7 @@ export async function POST(req: Request) {
       businessName: sess.workspace.business_name,
       email: userEmail ?? "",
       plan,
+      trialEndsAt: workspaceTrialEndsAt(sess.workspace),
     });
     if (!url) {
       return NextResponse.json(

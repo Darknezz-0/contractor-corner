@@ -59,6 +59,7 @@ export async function startSubscriptionCheckout(
     businessName: sess.workspace.business_name,
     email: userEmail ?? "",
     plan,
+    trialEndsAt: workspaceTrialEndsAt(sess.workspace),
   });
   if (!url) throw new Error("Stripe did not return a Checkout page — please try again.");
   return { url, sessionId };

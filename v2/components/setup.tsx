@@ -862,11 +862,12 @@ function BillingSection() {
           full plan back on.
         </p>
       )}
-      {b.inTrial && (b.trialDaysLeft ?? 99) <= 14 && (
+      {b.inTrial && !b.hasSubscription && (
         <p className="mt-1 text-xs" role="status">
-          Your free two months end {b.trialEndsAt?.slice(0, 10)}. Add a card below to keep
-          the full plan at $49.99/mo — or stay on the free plan (4 jobs a month). Nothing is
-          charged until you choose to pay.
+          Subscribe now and your remaining free trial still runs first — your card is
+          saved today, and the first charge happens after your trial ends
+          {b.trialEndsAt ? ` on ${b.trialEndsAt.slice(0, 10)}` : ""}. Or stay on the
+          free plan (4 jobs a month) when the trial ends.
         </p>
       )}
       <p className="mt-1 text-xs muted">

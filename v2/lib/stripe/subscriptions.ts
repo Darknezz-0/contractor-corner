@@ -18,6 +18,7 @@
 import type Stripe from "stripe";
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
 import { getStripeClient, stripePriceId, type BillingPlan } from "./client";
+import { checkoutTrial } from "./trial-end";
 import { appUrl } from "@/lib/env";
 
 export interface WorkspaceSubscription {
@@ -140,6 +141,8 @@ export async function createCheckoutSession(args: {
   businessName: string;
   email: string;
   plan?: BillingPlan;
+  /** Free-trial end, when the trial is still running (Rob, Dec 25, 2026). */
+  trialEndsAt?: Date | null;
 }): Promise<{ url: string | null; sessionId: string }> {
   const stripe = getStripeClient();
   // Price guard (Dec 21, 2026 repricing): never open checkout on a stale
@@ -170,6 +173,10 @@ export async function createCheckoutSession(args: {
       stripe_customer_id: customerId,
     });
   }
+  // Mid-trial subscribe (Rob, Dec 25, 2026): remaining free-trial days
+  // pass first — subscription trial_end = trial end, first charge
+  // after the trial. No running trial = bill immediately as before.
+  const trial = checkoutTrial(args.trialEndsAt);
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     client_reference_id: String(args.workspaceId),
@@ -178,8 +185,12 @@ export async function createCheckoutSession(args: {
     success_url: `${appUrl()}/setup?billing=success`,
     cancel_url: `${appUrl()}/setup?billing=cancelled`,
     metadata: { workspace_id: String(args.workspaceId), plan: args.plan ?? "monthly" },
-    subscription_data: { metadata: { workspace_id: String(args.workspaceId) } },
-  }, { idempotencyKey: `checkout-${args.workspaceId}-${args.plan ?? "monthly"}-${Math.floor(Date.now() / 600000)}` });
+    ...(trial ? { expires_at: trial.expiresAtSeconds } : {}),
+    subscription_data: {
+      metadata: { workspace_id: String(args.workspaceId) },
+      ...(trial ? { trial_end: trial.trialEndSeconds } : {}),
+    },
+  }, { idempotencyKey: `checkout-${args.workspaceId}-${args.plan ?? "monthly"}-${Math.floor(Date.now() / 600000)}${trial ? "-trial" : ""}` });
   return { url: session.url, sessionId: session.id };
 }
 
