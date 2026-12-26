@@ -536,12 +536,12 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
               anywhere. The complete export is one file with every record (estimates,
               invoices, payments, price book, photo list with download links, and more).
             </p>
-            <div className="mt-2">
+            <div className="mt-2 btn-stack">
               <PrimaryBtn ariaLabel="Download my business data as spreadsheets" disabled={exportBusy} onClick={() => void doExport()}>
-                {exportBusy ? "Preparing…" : "Download my data"}
+                {exportBusy ? "Preparing…" : "Download spreadsheets"}
               </PrimaryBtn>
               <a className="btn-ghost" href="/api/export?kind=full" download>
-                Complete export (one file)
+                Complete export
               </a>
             </div>
             {exportNote && <p className="notice" role="status">{exportNote}</p>}
