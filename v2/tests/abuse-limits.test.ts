@@ -168,7 +168,7 @@ test("deletion cascade removes storage, tickets, scrubs events", () => {
 // --- Export completeness ------------------------------------------------
 
 test("full export covers every business table + photo files", () => {
-  const src = read("lib/actions/export-full.ts");
+  const src = read("lib/export-tables.ts") + read("lib/actions/export-full.ts");
   for (const table of [
     "customers", "jobs", "line_items", "costs", "invoices", "payments",
     "ledger_entries", "photos", "documents", "price_books",
