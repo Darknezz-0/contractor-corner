@@ -5,7 +5,7 @@
 // IndexedDB outbox.
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getDashboard } from "@/lib/actions/dashboard";
 import { listJobs, saveJob } from "@/lib/actions/jobs";
@@ -217,6 +217,15 @@ export function JobsView() {
   const { capture, captures: outbox } = useOutbox();
   const [filter, setFilter] = useState("active");
   const [showForm, setShowForm] = useState(false);
+  const [presetCustomerId, setPresetCustomerId] = useState<number | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const customer = Number(params.get("customer"));
+    if (params.get("new") === "1" && Number.isInteger(customer) && customer > 0) {
+      setPresetCustomerId(customer);
+      setShowForm(true);
+    }
+  }, []);
   const [notice, setNotice] = useState<string | null>(null);
   const stateLoad = useLoad(() => getState());
   const jobs = useLoad(() => listJobs());
@@ -277,6 +286,7 @@ export function JobsView() {
 
       {showForm && (
         <JobForm
+          presetCustomerId={presetCustomerId}
           scheduling={state.features.scheduling}
           capture={capture}
           queuedCustomers={queuedCustomers}
@@ -414,12 +424,14 @@ export function JobsView() {
 }
 
 function JobForm({
+  presetCustomerId,
   scheduling,
   capture,
   queuedCustomers,
   onSaved,
   onQueued,
 }: {
+  presetCustomerId?: number | null;
   scheduling: boolean;
   capture: CaptureFn;
   queuedCustomers: Capture[];
@@ -429,7 +441,7 @@ function JobForm({
   const customers = useLoad(() => listCustomers());
   // Select value: "id:<server id>" for saved customers, "ref:<client ref>"
   // for customers still waiting to sync from this phone.
-  const [customerPick, setCustomerPick] = useState("");
+  const [customerPick, setCustomerPick] = useState(presetCustomerId ? `id:${presetCustomerId}` : "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");

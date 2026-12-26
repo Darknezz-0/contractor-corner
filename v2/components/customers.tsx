@@ -4,16 +4,18 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { deleteCustomer, listCustomers, saveCustomer } from "@/lib/actions/customers";
 import { listJobs } from "@/lib/actions/jobs";
 import { getState } from "@/lib/actions/state";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
-import { Card, ErrBox, GhostBtn, PrimaryBtn } from "@/components/ui";
-import { errText, newClientId } from "@/lib/helpers";
+import { Card, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui";
+import { errText, money, newClientId } from "@/lib/helpers";
 import type { Capture } from "@/lib/outbox";
 import type { Customer } from "@/lib/types";
 
 export function CustomersView() {
+  const router = useRouter();
   const { capture, captures: outbox } = useOutbox();
   const stateLoad = useLoad(() => getState());
   const role = stateLoad.data?.role ?? "field";
@@ -24,12 +26,19 @@ export function CustomersView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
 
-  const del = async (id: number) => {
-    setDeletingId(id);
+  const del = async (c: Customer) => {
+    if (c.jobCount === 0 && !window.confirm(`Delete ${c.name}? This can't be undone.`)) return;
+    setDeletingId(c.id);
     setError(null);
     try {
-      await deleteCustomer({ customerId: id });
+      const result = await deleteCustomer({ customerId: c.id });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setNotice(`${c.name} deleted.`);
       void customers.reload();
     } catch (e) {
       setError(errText(e));
@@ -47,6 +56,8 @@ export function CustomersView() {
         <h2 className="page-title">Customers</h2>
         <PrimaryBtn
           onClick={() => {
+            setError(null);
+            setNotice(null);
             setEditing(null);
             setShowForm((s) => !s);
           }}
@@ -62,6 +73,7 @@ export function CustomersView() {
           initial={editing}
           capture={capture}
           onDone={() => {
+            setError(null);
             setShowForm(false);
             setEditing(null);
             void customers.reload();
@@ -111,10 +123,19 @@ export function CustomersView() {
             <li key={c.id}>
               <Card>
                 <div className="row-between">
-                  <div style={{ minWidth: 0 }}>
-                    <p className="font-display" style={{ fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
-                      {c.name}
-                    </p>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <button
+                      type="button"
+                      aria-expanded={openId === c.id}
+                      aria-label={`${openId === c.id ? "Close" : "Open"} ${c.name} details and jobs`}
+                      onClick={() => { setError(null); setOpenId(openId === c.id ? null : c.id); }}
+                      style={{ display: "block", width: "100%", minHeight: 52, textAlign: "left", background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer" }}
+                    >
+                      <span className="font-display" style={{ display: "block", fontSize: "1.25rem", lineHeight: "1.5rem", fontWeight: 600, textTransform: "uppercase", overflowWrap: "anywhere" }}>
+                        {c.name} {openId === c.id ? "▾" : "›"}
+                      </span>
+                      <span className="text-sm" style={{ color: "var(--accent)" }}>Tap for details &amp; jobs</span>
+                    </button>
                     <p className="mt-1 text-sm muted" style={{ margin: "0.125rem 0 0" }}>
                       {c.phone || "No phone"}
                       {c.address ? ` · ${c.address}` : ""}
@@ -135,13 +156,13 @@ export function CustomersView() {
                         Call
                       </a>
                     )}
-                    <GhostBtn ariaLabel={`Edit ${c.name}`} onClick={() => setEditing(c)}>
+                    <GhostBtn ariaLabel={`Edit ${c.name}`} onClick={() => { setError(null); setNotice(null); setShowForm(false); setEditing(c); }}>
                       Edit
                     </GhostBtn>
                     {role === "office" && (
                       <GhostBtn
                         ariaLabel={`Delete ${c.name}`}
-                        onClick={() => void del(c.id)}
+                        onClick={() => void del(c)}
                         disabled={deletingId === c.id}
                       >
                         Delete
@@ -149,6 +170,48 @@ export function CustomersView() {
                     )}
                   </div>
                 </div>
+                {openId === c.id && (
+                  <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+                    <h3 className="section-title">{c.name}</h3>
+                    <p className="text-sm muted" style={{ margin: "0.25rem 0" }}>
+                      {c.phone || "No phone"}{c.email ? ` · ${c.email}` : ""}{c.address ? ` · ${c.address}` : ""}
+                    </p>
+                    {c.notes && <p className="text-sm" style={{ margin: "0.25rem 0" }}>{c.notes}</p>}
+                    <h4 className="mt-3" style={{ marginBottom: "0.5rem" }}>Their jobs ({c.jobCount})</h4>
+                    {(jobs.data?.jobs ?? []).filter((j) => j.customerId === c.id).length === 0 ? (
+                      <p className="text-sm muted">No jobs yet for this customer.</p>
+                    ) : (
+                      <ul className="list">
+                        {(jobs.data?.jobs ?? []).filter((j) => j.customerId === c.id).map((j) => (
+                          <li key={j.id}>
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/jobs/${j.id}`)}
+                              aria-label={`Open job ${j.title}`}
+                              style={{ display: "block", width: "100%", minHeight: 52, textAlign: "left", background: "var(--surface-2, transparent)", border: "1px solid var(--border)", borderRadius: 12, padding: "0.75rem", color: "inherit", cursor: "pointer" }}
+                            >
+                              <span className="row-between">
+                                <strong style={{ overflowWrap: "anywhere" }}>{j.title}</strong>
+                                <StatusChip status={j.status} />
+                              </span>
+                              <span className="text-sm muted" style={{ display: "block", marginTop: "0.25rem" }}>
+                                {j.archived ? "Archived · " : ""}{role === "office" ? `Quote ${money(j.quoteCents)} · ` : ""}Tap to open &amp; edit this job ›
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-3 row-wrap">
+                      <PrimaryBtn onClick={() => router.push(`/jobs?customer=${c.id}&new=1`)}>
+                        + New job for this customer
+                      </PrimaryBtn>
+                      <GhostBtn onClick={() => { setError(null); setNotice(null); setShowForm(false); setEditing(c); }}>
+                        Edit customer details
+                      </GhostBtn>
+                    </div>
+                  </div>
+                )}
               </Card>
             </li>
           ))}
@@ -199,7 +262,7 @@ function CustomerForm({
     }
     setBusy(true);
     try {
-      await saveCustomer({
+      const result = await saveCustomer({
         id: initial?.id ?? null,
         name,
         phone,
@@ -207,6 +270,10 @@ function CustomerForm({
         address,
         notes,
       });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       onDone();
     } catch (e) {
       setError(errText(e));

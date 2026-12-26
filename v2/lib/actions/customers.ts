@@ -13,6 +13,7 @@ import {
   dbError,
 } from "@/lib/db/helpers";
 import { requireOffice, requireSess } from "@/lib/db/session";
+import { customerDeleteBlockedMessage } from "@/lib/customer-delete";
 import type { CustomerRow, JobRow } from "@/lib/db/types";
 
 /** Lists all customers in the business, alphabetical, with job counts. */
@@ -67,43 +68,66 @@ export async function saveCustomer(input: z.infer<typeof saveCustomerRequest>) {
     address: args.address.trim(),
     notes: args.notes.trim(),
   };
-  if (args.id != null) {
-    const client = await createServerSupabaseClient();
-    const { error } = await client
-      .from("customers")
-      .update(values)
-      .eq("id", args.id)
-      .eq("workspace_id", sess.wsId);
-    if (error) throw dbError("Saving the customer", error);
-    return { id: args.id };
+  try {
+    if (args.id != null) {
+      const client = await createServerSupabaseClient();
+      const { data, error } = await client
+        .from("customers")
+        .update(values)
+        .eq("id", args.id)
+        .eq("workspace_id", sess.wsId)
+        .select("id");
+      if (error) {
+        console.error("saveCustomer: update failed", error);
+        return { ok: false as const, error: "Couldn't save this customer. Please try again." };
+      }
+      if (!data || data.length === 0) {
+        return { ok: false as const, error: "That customer couldn't be found in your business." };
+      }
+      return { ok: true as const, id: args.id };
+    }
+    const id = await applyCustomerCreate(sess, values);
+    return { ok: true as const, id };
+  } catch (e) {
+    console.error("saveCustomer: failed", e);
+    return { ok: false as const, error: "Couldn't save this customer. Please try again." };
   }
-  const id = await applyCustomerCreate(sess, values);
-  return { id };
 }
 
 const deleteCustomerRequest = z.object({ customerId: z.number().int() });
 
-/** Deletes a customer that has no jobs. Office only. */
+/**
+ * Deletes a customer that has no jobs. Office only.
+ * Expected refusals RETURN { ok:false, error } — thrown server-action
+ * errors are redacted by Next in production, so a thrown friendly
+ * message never reaches the phone (Rob saw generic "Something went
+ * wrong" deleting a customer with 2 jobs, Dec 26 2026).
+ */
 export async function deleteCustomer(input: z.infer<typeof deleteCustomerRequest>) {
   const args = deleteCustomerRequest.parse(input);
   const sess = await requireSess();
   requireOffice(sess);
   const client = await db();
-  const { data: theirJobs, error } = await client
+  const { count, error } = await client
     .from("jobs")
-    .select("id")
+    .select("id", { count: "exact", head: true })
     .eq("customer_id", args.customerId)
-    .eq("workspace_id", sess.wsId)
-    .limit(1);
-  if (error) throw dbError("Checking the customer's jobs", error);
-  if (theirJobs && theirJobs.length > 0) {
-    throw new Error("This customer has jobs on file, so they can't be deleted.");
+    .eq("workspace_id", sess.wsId);
+  if (error) {
+    console.error("deleteCustomer: checking jobs failed", error);
+    return { ok: false as const, error: "Couldn't check this customer's jobs. Please try again." };
+  }
+  if ((count ?? 0) > 0) {
+    return { ok: false as const, error: customerDeleteBlockedMessage(count ?? 0) };
   }
   const { error: delErr } = await client
     .from("customers")
     .delete()
     .eq("id", args.customerId)
     .eq("workspace_id", sess.wsId);
-  if (delErr) throw dbError("Deleting the customer", delErr);
+  if (delErr) {
+    console.error("deleteCustomer: delete failed", delErr);
+    return { ok: false as const, error: "Couldn't delete this customer. Please try again." };
+  }
   return { ok: true as const };
 }
