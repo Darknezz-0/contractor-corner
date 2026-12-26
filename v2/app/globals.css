@@ -1,28 +1,28 @@
-/* FieldNDesk — dark steel, safety orange accent.
-   Dec 25, 2026 (Rob): background stays darker like the earlier dark
-   theme — dark steel/slate background, dark cards, light text — with
-   safety orange as the action color instead of red. Red is reserved
-   for true errors and danger only. Gold logo sits naturally on dark.
+/* FieldNDesk — black and gold, matching Rob's gold logo.
+   Dec 25, 2026 (Rob): background stays darker, just the red changed,
+   and "the site and logo should have same type of look" — near-black
+   background, gold accents, white/light text, premium feel. Logo
+   blends seamlessly with no chip. Red is errors/danger only.
    Sentence case, 17px body, 52px+ tap targets kept. */
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap');
 
 :root {
   color-scheme: dark;
-  --bg: #0f151c;
-  --surface: #1a232e;
-  --surface2: #232f3c;
-  --inset: #0d1218;
-  --text: #eef2f6;
-  --dim: #a7b4c2;
-  --border: #2e3d4d;
-  --border-bright: #4a5e73;
-  --accent: #b85f00;
-  --accent-text: #ffffff;
-  --accent-bright: #ffa033;
-  --accent-deep: #8f4a00;
-  --silver: #c3cedb;
+  --bg: #050505;
+  --surface: #14120d;
+  --surface2: #201b11;
+  --inset: #000000;
+  --text: #f7f3e8;
+  --dim: #b8ad94;
+  --border: #332b18;
+  --border-bright: #5c4d26;
+  --accent: #c9a227;
+  --accent-text: #000000;
+  --accent-bright: #e6c34d;
+  --accent-deep: #8a6d14;
+  --silver: #d8cfae;
   --silver-bright: #ffffff;
-  --focus: #ffa033;
+  --focus: #e6c34d;
   /* Red for losses/errors/danger only — never the brand color. */
   --red: #ff7a6e;
   /* Calm green: success, saved, positive money. Amber: waiting or
@@ -38,8 +38,8 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background:
-    radial-gradient(ellipse 900px 500px at 18% -8%, rgba(224, 123, 0, 0.12), transparent 65%),
-    radial-gradient(ellipse 520px 360px at 100% 10%, rgba(224, 123, 0, 0.08), transparent 70%),
+    radial-gradient(ellipse 900px 500px at 18% -8%, rgba(201, 162, 39, 0.14), transparent 65%),
+    radial-gradient(ellipse 520px 360px at 100% 10%, rgba(201, 162, 39, 0.09), transparent 70%),
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
@@ -74,26 +74,26 @@ img { max-width: 100%; }
 /* Display finishes: slate gradient text; orange gradient fills
    primary buttons. */
 .text-metal-silver {
-  background: linear-gradient(180deg, #ffffff 0%, #aebccb 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #d8cfae 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .btn-metal-accent {
-  background-image: linear-gradient(180deg, #d97706 0%, #b85f00 55%, #9c5000 100%);
+  background-image: linear-gradient(180deg, #e6c34d 0%, #c9a227 55%, #a8861d 100%);
 }
 
 /* --- Layout: app shell --- */
 .cc-root { min-height: 100vh; color: var(--text); }
 .cc-header {
   position: sticky; top: 0; z-index: 20;
-  background: rgba(15, 21, 28, 0.94);
+  background: rgba(5, 5, 5, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
 .cc-header::after {
   content: ""; display: block; height: 2px;
-  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 55%, rgba(184, 95, 0, 0) 92%);
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 55%, rgba(201, 162, 39, 0) 92%);
 }
 .cc-header-inner {
   max-width: 48rem; margin: 0 auto;
@@ -191,7 +191,7 @@ img { max-width: 100%; }
 .btn-accent {
   position: relative;
   border: 1px solid var(--accent-deep);
-  background: linear-gradient(180deg, #c96a00, #a85600);
+  background: linear-gradient(180deg, #e0ba45, #b8921f);
   color: var(--accent-text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 1.0625rem; font-weight: 600;
@@ -199,7 +199,7 @@ img { max-width: 100%; }
   min-height: 3.25rem;
   padding: 0.7rem 1.125rem;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(184, 95, 0, 0.28);
+  box-shadow: 0 6px 18px rgba(201, 162, 39, 0.35);
 }
 /* Shard notch signature — decorative overlay, hit area stays whole. */
 .btn-accent::after {
@@ -264,7 +264,7 @@ img { max-width: 100%; }
   color: var(--text);
   padding: 0.65rem 0.85rem;
 }
-.input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(224, 123, 0, 0.35); }
+.input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.45); }
 .label { display: block; margin-bottom: 0.35rem; font-size: 0.9375rem; font-weight: 500; color: var(--dim); }
 .form-stack > * + * { margin-top: 0.75rem; }
 .form-stack > .btn-accent { display: block; width: 100%; }
@@ -289,11 +289,11 @@ img { max-width: 100%; }
 .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; flex-shrink: 0; }
 .logo-mark {
   height: 40px; width: auto; max-width: 9.5rem; object-fit: contain; flex-shrink: 0;
-  border-radius: 8px; background: #000; padding: 2px;
+  border-radius: 8px;
 }
 .logo-full {
   display: block; width: 100%; max-width: 100%; height: auto; object-fit: contain;
-  border-radius: var(--radius); background: #000; padding: 0.6rem 0.5rem;
+  border-radius: var(--radius);
 }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -438,7 +438,7 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   display: flex; align-items: flex-start; justify-content: center;
   padding: 1rem 1rem 1.5rem;
   background:
-    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(224, 123, 0, 0.14), transparent 65%),
+    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(201, 162, 39, 0.16), transparent 65%),
     var(--bg);
 }
 .auth-card {
@@ -481,11 +481,11 @@ main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   padding: 0.7rem 0.85rem;
   color: var(--text);
 }
-.auth-input::placeholder { color: #7d8b9a; }
+.auth-input::placeholder { color: #8a8069; }
 .auth-input:focus {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px rgba(224, 123, 0, 0.35);
+  box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.45);
 }
 .auth-submit { width: 100%; min-height: 3.1rem; font-size: 1.1rem; margin-top: 0.15rem; }
 .auth-submit:active { filter: brightness(0.94); }

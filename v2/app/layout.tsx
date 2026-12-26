@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Quote-to-cash for solo contractors — estimates, invoices, payments, profit per job.",
 };
 
-export const viewport: Viewport = { themeColor: "#0f151c" };
+export const viewport: Viewport = { themeColor: "#050505" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
