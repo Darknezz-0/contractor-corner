@@ -112,6 +112,7 @@ export interface JobRow {
   status: JobStatus;
   scheduled_date: string | null;
   archived_at: string | null;
+  assigned_account_id?: string | null;
   created_at: string;
   updated_at: string;
 }
