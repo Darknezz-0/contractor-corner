@@ -142,15 +142,22 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Perf (Dec 27, 2026): in-memory stale-while-revalidate cache so
+// returning to a screen shows its data instantly while fresh data
+// loads behind it, instead of a blank "Loading…" every navigation.
+const loadCache = new Map<string, unknown>();
+
 /** Reloads server data on mount, on demand, and after every sync. */
-export function useLoad<T>(fn: () => Promise<T>) {
+export function useLoad<T>(fn: () => Promise<T>, cacheKey?: string) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
-  const [data, setData] = useState<T | null>(null);
+  const key = cacheKey ?? fn.toString();
+  const cached = loadCache.get(key) as T | undefined;
+  const [data, setData] = useState<T | null>(cached ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(cached === undefined);
 
-  const hasData = useRef(false);
+  const hasData = useRef(cached !== undefined);
   const reload = useCallback(async () => {
     // Only the first load shows a loading stub. Background reloads
     // keep the current content on screen — swapping a tall list for
@@ -158,7 +165,9 @@ export function useLoad<T>(fn: () => Promise<T>) {
     // (Rob: answering an Advisor alert landed him on Billing).
     if (!hasData.current) setLoading(true);
     try {
-      setData(await fnRef.current());
+      const fresh = await fnRef.current();
+      loadCache.set(key, fresh);
+      setData(fresh);
       hasData.current = true;
       setError(null);
     } catch (e) {

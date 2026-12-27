@@ -17,8 +17,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const session = await getSession().catch(() => null);
   if (!session || session.stage === "no_account") redirect("/sign-in");
   if (session.stage === "no_business") redirect("/onboarding");
-  const state = await getState().catch(() => null);
-  const platformAdmin = await isPlatformAdmin().catch(() => false);
+  const [state, platformAdmin] = await Promise.all([
+    getState().catch(() => null),
+    isPlatformAdmin().catch(() => false),
+  ]);
   return (
     <AppShell
       businessName={state?.businessName ?? session.businessName}

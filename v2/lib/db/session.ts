@@ -85,11 +85,27 @@ export async function getWorkspace(wsId: number): Promise<WorkspaceRow | null> {
  * can show. Every data action starts here.
  */
 export async function requireSess(): Promise<Sess> {
-  const { userEmail, account } = await getAuthAccount();
+  // Perf: account + membership both key off the auth user id, so
+  // fetch them in parallel instead of two sequential round trips.
+  const client = await createServerSupabaseClient();
+  const {
+    data: { user },
+    error,
+  } = await client.auth.getUser();
+  if (error || !user) {
+    throw new Error("Sign in first — your session has expired or was never started.");
+  }
+  const admin = createServiceSupabaseClient();
+  const [accRes, membership] = await Promise.all([
+    admin.from("accounts").select("*").eq("id", user.id).maybeSingle(),
+    getMembership(user.id),
+  ]);
+  if (accRes.error) throw new Error(`Could not load your account: ${accRes.error.message}`);
+  const account = (accRes.data as AccountRow | null) ?? null;
+  const userEmail = user.email ?? null;
   if (!account) {
     throw new Error("Create your account first — tap through the sign-in steps.");
   }
-  const membership = await getMembership(account.id);
   if (!membership) {
     throw new Error("Join or create a business first — tap through the setup steps.");
   }

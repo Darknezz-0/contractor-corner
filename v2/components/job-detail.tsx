@@ -159,7 +159,7 @@ export function JobDetail({
 }) {
   const router = useRouter();
   const { capture } = useOutbox();
-  const detail = useLoad(() => getJob({ jobId }));
+  const detail = useLoad(() => getJob({ jobId }), `job-${jobId}`);
   const [error, setError] = useState<string | null>(null);
 
   // Honor ?section=estimate (job-card Estimate button) and #jobsec-*

@@ -176,17 +176,17 @@ function ShellInner({
               </Link>
             ))}
             {role === "office" && (
-              <a href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              <Link href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
                 Billing / Subscription
-              </a>
+              </Link>
             )}
-            <a href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+            <Link href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
               Help &amp; support
-            </a>
+            </Link>
             {isPlatformAdmin && (
-              <a href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              <Link href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
                 Platform Admin
-              </a>
+              </Link>
             )}
             <button
               type="button"
@@ -203,9 +203,9 @@ function ShellInner({
         <div className="trial-banner" role="note">
           <span className="trial-banner-text">
             {note.text}{" "}
-            <a href="/setup/billing" className="trial-banner-cta">
+            <Link href="/setup/billing" className="trial-banner-cta">
               {note.cta} ›
-            </a>
+            </Link>
           </span>
           <button
             type="button"

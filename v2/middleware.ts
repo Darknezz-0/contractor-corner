@@ -35,14 +35,19 @@ export async function middleware(req: NextRequest) {
     // actions fail with a clear message instead of a redirect loop.
     return res;
   }
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Perf (Dec 27, 2026): getUser() here was a network round trip on
+  // EVERY navigation. Middleware only gates signed-out visitors, so
+  // check for the auth cookie locally; every page/action still calls
+  // getUser() server-side and enforces real auth.
+  void supabase;
+  const hasAuthCookie = req.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
   const path = req.nextUrl.pathname;
   const isPublic =
     PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`)) ||
     path.startsWith("/api/stripe/webhook");
-  if (!user && !isPublic && !path.startsWith("/api/")) {
+  if (!hasAuthCookie && !isPublic && !path.startsWith("/api/")) {
     const signIn = new URL("/sign-in", req.url);
     return NextResponse.redirect(signIn);
   }

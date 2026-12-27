@@ -44,12 +44,19 @@ import type { AccountRow, MembershipRow } from "@/lib/db/types";
 export async function getState() {
   const sess = await requireSess();
   const admin = createServiceSupabaseClient();
-  const ws = await getWorkspace(sess.wsId);
-  const { data: mems, error: memErr } = await admin
-    .from("memberships")
-    .select("*")
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: true });
+  const client = await createServerSupabaseClient();
+  // Perf: workspace, team, and job count are independent — one
+  // parallel round instead of three sequential ones.
+  const [ws, memRes, jobsRes] = await Promise.all([
+    getWorkspace(sess.wsId),
+    admin
+      .from("memberships")
+      .select("*")
+      .eq("workspace_id", sess.wsId)
+      .order("id", { ascending: true }),
+    client.from("jobs").select("created_at").eq("workspace_id", sess.wsId),
+  ]);
+  const { data: mems, error: memErr } = memRes;
   if (memErr) throw dbError("Loading the team", memErr);
   const members: {
     id: string;
@@ -58,25 +65,24 @@ export async function getState() {
     isYou: boolean;
     isOwner: boolean;
   }[] = [];
-  for (const m of (mems ?? []) as MembershipRow[]) {
-    const { data: acc } = await admin
-      .from("accounts")
-      .select("*")
-      .eq("id", m.account_id)
-      .maybeSingle();
+  const memList = (mems ?? []) as MembershipRow[];
+  const { data: accs } = memList.length
+    ? await admin
+        .from("accounts")
+        .select("*")
+        .in("id", memList.map((m) => m.account_id))
+    : { data: [] as AccountRow[] };
+  const accById = new Map(((accs ?? []) as AccountRow[]).map((a) => [a.id, a]));
+  for (const m of memList) {
     members.push({
       id: m.account_id,
-      name: (acc as AccountRow | null)?.display_name ?? "Teammate",
+      name: accById.get(m.account_id)?.display_name ?? "Teammate",
       role: m.role,
       isYou: m.account_id === sess.accountId,
       isOwner: ws?.owner_account_id === m.account_id,
     });
   }
-  const client = await createServerSupabaseClient();
-  const { data: jobs, error: jobsErr } = await client
-    .from("jobs")
-    .select("created_at")
-    .eq("workspace_id", sess.wsId);
+  const { data: jobs, error: jobsErr } = jobsRes;
   if (jobsErr) throw dbError("Counting this month's jobs", jobsErr);
   const prefix = currentMonthPrefix();
   const jobsThisMonth = (jobs ?? []).filter(
