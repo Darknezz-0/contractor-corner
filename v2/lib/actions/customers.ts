@@ -28,11 +28,22 @@ export async function listCustomers() {
   if (error) throw dbError("Listing customers", error);
   const { data: allJobs, error: jobsErr } = await client
     .from("jobs")
-    .select("customer_id")
+    .select("customer_id, assigned_account_id")
     .eq("workspace_id", sess.wsId);
   if (jobsErr) throw dbError("Counting customer jobs", jobsErr);
   const counts = new Map<number, number>();
-  for (const j of (allJobs ?? []) as Pick<JobRow, "customer_id">[]) {
+  for (const j of (allJobs ?? []) as Pick<
+    JobRow,
+    "customer_id" | "assigned_account_id"
+  >[]) {
+    // Field job counts cover only jobs they can see.
+    if (
+      sess.role !== "office" &&
+      j.assigned_account_id != null &&
+      j.assigned_account_id !== sess.accountId
+    ) {
+      continue;
+    }
     counts.set(j.customer_id, (counts.get(j.customer_id) ?? 0) + 1);
   }
   return {

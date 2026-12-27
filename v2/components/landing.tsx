@@ -115,7 +115,8 @@ export function Landing() {
       </h1>
       <p style={{ fontSize: 18, maxWidth: 640 }}>
         The office sees everything — jobs, estimates, invoices, money. The field sees
-        only their own jobs, photos, and notes, never the money. Take a picture, talk
+        their assigned jobs and unassigned crew jobs — photos and notes, never the
+        money, and never a job assigned to someone else. Take a picture, talk
         through the work, and Advisor drafts the estimate for the office to approve.
       </p>
       <p style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "24px 0" }}>
@@ -148,8 +149,9 @@ export function Landing() {
           <h2 style={{ marginTop: 0, fontSize: 20 }}>Office sees money. Field doesn&apos;t.</h2>
           <p>
             Estimates, invoices, payments, and profit per job live on the office side.
-            Field logins only ever see their own assigned jobs — no prices, no totals,
-            no money view anywhere.
+            Assign a job to a crew member and only they see it on the field side.
+            Unassigned jobs stay visible to the crew until the office assigns them.
+            Either way: no prices, no totals, no money view anywhere.
           </p>
         </section>
         <section className="card">

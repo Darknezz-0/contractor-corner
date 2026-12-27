@@ -76,7 +76,17 @@ export async function getDashboard() {
     .eq("workspace_id", sess.wsId);
   if (jobsErr) throw dbError("Loading jobs", jobsErr);
   const allJobs = (allJobsData ?? []) as JobRow[];
-  const activeJobs = allJobs.filter((j) => j.archived_at == null);
+  // Field sees own assigned + unassigned jobs only (Dec 27, 2026);
+  // counts and follow-ups must not leak other crew members' jobs.
+  const visibleJobs =
+    sess.role === "office"
+      ? allJobs
+      : allJobs.filter(
+          (j) =>
+            j.assigned_account_id == null ||
+            j.assigned_account_id === sess.accountId,
+        );
+  const activeJobs = visibleJobs.filter((j) => j.archived_at == null);
   const statusCounts: Record<string, number> = {};
   for (const j of activeJobs) statusCounts[j.status] = (statusCounts[j.status] ?? 0) + 1;
 

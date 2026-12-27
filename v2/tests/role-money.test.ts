@@ -497,3 +497,38 @@ test("invoice card can add values and explains the $0 state (source)", () => {
   assert.match(money, /Billing never gates invoicing/);
   assert.doesNotMatch(money, /workspaceIsPaid|assertFreeJobLimit/);
 });
+
+test("field sees own + unassigned jobs, never another crew member's", async () => {
+  const { db } = freshWorld("field");
+  const cust = db.rows("customers")[0];
+  const mine = db.seed("jobs", {
+    workspace_id: 1, customer_id: cust.id, title: "Mine", description: "",
+    address: "", status: "scheduled", scheduled_date: null, archived_at: null,
+    assigned_account_id: TEST_USER.id,
+  });
+  const theirs = db.seed("jobs", {
+    workspace_id: 1, customer_id: cust.id, title: "Theirs", description: "",
+    address: "", status: "scheduled", scheduled_date: null, archived_at: null,
+    assigned_account_id: "another-crew-member",
+  });
+  const titles = (await listJobs()).jobs.map((j) => j.title);
+  assert.ok(titles.includes("Bathroom fan"), "unassigned visible");
+  assert.ok(titles.includes("Mine"), "own assigned visible");
+  assert.ok(!titles.includes("Theirs"), "assigned to other hidden");
+  await getJob({ jobId: mine.id as number });
+  await assert.rejects(() => getJob({ jobId: theirs.id as number }), /assigned to someone else/);
+  await assert.rejects(
+    () => saveLineItem({ id: null, jobId: theirs.id as number, description: "Sneak", qty: 1, unitPriceCents: 0, kind: "labor", status: "draft" }),
+    /assigned to someone else/,
+  );
+  const dash = await getDashboard();
+  assert.ok(dash.followUps.every((f) => f.jobId !== theirs.id));
+  const officeWorld = freshWorld("office");
+  const ocust = officeWorld.db.rows("customers")[0];
+  officeWorld.db.seed("jobs", {
+    workspace_id: 1, customer_id: ocust.id, title: "Theirs", description: "",
+    address: "", status: "scheduled", scheduled_date: null, archived_at: null,
+    assigned_account_id: "another-crew-member",
+  });
+  assert.ok((await listJobs()).jobs.map((j) => j.title).includes("Theirs"));
+});

@@ -87,7 +87,20 @@ export async function getJobRow(sess: Sess, jobId: number): Promise<JobRow> {
     .maybeSingle();
   if (error) throw dbError("Loading the job", error);
   if (!data) throw new Error("Job not found.");
-  return data as JobRow;
+  const job = data as JobRow;
+  // Field visibility (Dec 27, 2026, Muse+Zero decision for Rob):
+  // office sees every job; field sees jobs assigned to them plus
+  // unassigned crew jobs, never a job assigned to someone else.
+  // Enforced here so every job-scoped action (detail, edit, status,
+  // items, photos, notes, sync, texts) shares the same gate.
+  if (
+    sess.role !== "office" &&
+    job.assigned_account_id != null &&
+    job.assigned_account_id !== sess.accountId
+  ) {
+    throw new Error("That job is assigned to someone else on your crew.");
+  }
+  return job;
 }
 
 export async function jobTotals(sess: Sess, jobId: number) {
@@ -647,6 +660,9 @@ export async function applyJobCreate(
       description: values.description,
       address: values.address,
       scheduled_date: values.scheduledDate,
+      // A field-created job belongs to its creator; office-created
+      // jobs start unassigned (visible to the crew) until assigned.
+      assigned_account_id: sess.role === "office" ? null : sess.accountId,
     })
     .select("id")
     .single();

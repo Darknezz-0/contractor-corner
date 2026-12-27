@@ -49,7 +49,7 @@ const TOPICS: Topic[] = [
     label: "Office vs field",
     keywords: ["office", "field", "role", "money", "see everything", "crew see"],
     answer:
-      "Office sees everything: quotes, invoices, payments, the price book, and the money. Field sees only their own jobs — photos, notes, costs — and never sees money. The owner is office automatically; teammates join as field and the office can promote them in Setup → Team.",
+      "Office sees everything: quotes, invoices, payments, the price book, and the money. Field sees their assigned jobs plus unassigned crew jobs — photos, notes, costs — never a job assigned to someone else, and never money. The owner is office automatically; teammates join as field and the office can promote them in Setup → Team.",
   },
   {
     id: "invite",
