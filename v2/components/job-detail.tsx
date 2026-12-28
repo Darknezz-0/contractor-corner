@@ -162,6 +162,48 @@ export function JobDetail({
   const { capture } = useOutbox();
   const detail = useLoad(() => getJob({ jobId }), `job-${jobId}`);
   const [error, setError] = useState<string | null>(null);
+  // Section collapse + scrollspy (Rob, Dec 28, 2026): the job page
+  // was an endless scroll with options hard to find. Secondary
+  // sections start collapsed, the sticky chip rail jumps/opens any
+  // section in one tap, and the chip for the section on screen
+  // stays highlighted. Undefined = use that section's default.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [activeSection, setActiveSection] = useState<string>("overview");
+  const jumpNavRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = (id: string, defaultOpen: boolean) => openSections[id] ?? defaultOpen;
+  const setSectionOpen = (id: string, open: boolean) =>
+    setOpenSections((prev) => (prev[id] === open ? prev : { ...prev, [id]: open }));
+
+  // Scrollspy: highlight the chip for the section nearest the top
+  // of the screen and keep that chip visible in the rail.
+  useEffect(() => {
+    if (!detail.data) return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>(".jobsec[id]"));
+    if (els.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id.replace("jobsec-", ""));
+          }
+        }
+      },
+      { rootMargin: "-130px 0px -55% 0px" },
+    );
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.data?.job.id, role]);
+
+  useEffect(() => {
+    const nav = jumpNavRef.current;
+    const chip = nav?.querySelector<HTMLElement>(`[data-jump="${activeSection}"]`);
+    if (!nav || !chip) return;
+    nav.scrollTo({
+      left: chip.offsetLeft - nav.clientWidth / 2 + chip.clientWidth / 2,
+      behavior: "smooth",
+    });
+  }, [activeSection]);
 
   // Honor ?section=estimate (job-card Estimate button) and #jobsec-*
   // anchors on load: land on that section, and for the estimate put
@@ -171,6 +213,8 @@ export function JobDetail({
     const params = new URLSearchParams(window.location.search);
     const section = params.get("section") ?? window.location.hash.replace("#jobsec-", "");
     if (!section) return;
+    setSectionOpen(section, true);
+    setActiveSection(section);
     const t = setTimeout(() => {
       document
         .getElementById(`jobsec-${section}`)
@@ -218,26 +262,34 @@ export function JobDetail({
   const d = detail.data;
   const j = d.job;
 
-  // HandOff-style project rail: the job page is one long scroll, so a
-  // sticky jump nav under the header takes you straight to a section.
+  // Sticky one-row chip rail under the header (Rob, Dec 28, 2026):
+  // swipe the rail sideways, tap a chip, land on that section with
+  // it opened. Short labels so the rail stays one row on a phone.
   const jumpSections: { id: string; label: string }[] = [
-    ...(role === "office" ? [{ id: "details", label: "Job details" }] : []),
+    { id: "overview", label: "Overview" },
     { id: "estimate", label: "Estimate" },
     { id: "photos", label: "Photos" },
-    { id: "notes", label: "Field notes" },
+    { id: "notes", label: "Notes" },
     { id: "costs", label: "Costs" },
     ...(role === "office"
       ? [
           { id: "invoices", label: "Invoices" },
           ...(d.features.customerTexts ? [{ id: "texts", label: "Texts" }] : []),
+          { id: "details", label: "Details" },
         ]
       : []),
     { id: "history", label: "History" },
-    ...(role === "office" ? [{ id: "manage", label: "Archive / delete" }] : []),
+    ...(role === "office" ? [{ id: "manage", label: "Manage" }] : []),
   ];
   const jumpTo = (id: string) => {
-    document.getElementById(`jobsec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setSectionOpen(id, true);
+    setActiveSection(id);
+    // Wait a tick so a collapsed section opens before we scroll to it.
+    requestAnimationFrame(() => {
+      document.getElementById(`jobsec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   };
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
     <div>
@@ -260,20 +312,24 @@ export function JobDetail({
       <ErrBox error={error} />
 
       <nav aria-label="Sections of this job" className="jump-nav">
-        <div className="row-wrap">
+        <div className="jump-rail" ref={jumpNavRef}>
           {jumpSections.map((s) => (
             <button
               key={s.id}
               type="button"
+              data-jump={s.id}
               aria-label={`Jump to the ${s.label} section`}
+              aria-current={activeSection === s.id ? "true" : undefined}
               onClick={() => jumpTo(s.id)}
-              className="jump-btn"
+              className={`jump-btn${activeSection === s.id ? " jump-btn-active" : ""}`}
             >
               {s.label}
             </button>
           ))}
         </div>
       </nav>
+
+      <div id="jobsec-overview" className="jobsec" />
 
       {/* Next step = status progression only. The Estimate section
           below is the one working area (talk it through, draft items,
@@ -303,25 +359,19 @@ export function JobDetail({
         </p>
       </Card>
 
-      {role === "office" && (
-        <JobActionsCard
-          jobId={jobId}
-          data={d}
-          onJump={jumpTo}
-          onChange={() => void detail.reload()}
-          onDuplicated={(id) => router.push(`/jobs/${id}`)}
-        />
-      )}
-
       {role === "office" && <JobValueCard data={d} role={role} />}
 
-      {role === "office" && (
-        <div id="jobsec-details" className="jobsec">
-          <EditJobSection data={d} onChange={() => void detail.reload()} />
-        </div>
-      )}
-
-      <div id="jobsec-estimate" className="jobsec">
+      <JobSection
+        id="estimate"
+        title="Estimate"
+        summary={
+          role === "office"
+            ? `${money(d.totals.quoteCents)} · ${count(d.lineItems.length, "item", "items")}`
+            : count(d.lineItems.length, "item", "items")
+        }
+        open={isOpen("estimate", true)}
+        onToggle={(open) => setSectionOpen("estimate", open)}
+      >
         <QuoteSection
           jobId={jobId}
           data={d}
@@ -330,38 +380,154 @@ export function JobDetail({
           capture={capture}
           onChange={() => void detail.reload()}
         />
-      </div>
-      <div id="jobsec-photos" className="jobsec">
+      </JobSection>
+      <JobSection
+        id="photos"
+        title="Photos"
+        summary={count(d.photos.length, "photo", "photos")}
+        open={isOpen("photos", true)}
+        onToggle={(open) => setSectionOpen("photos", open)}
+      >
         <PhotosSection jobId={jobId} data={d} role={role} capture={capture} onChange={() => void detail.reload()} />
-      </div>
-      <div id="jobsec-notes" className="jobsec">
+      </JobSection>
+      <JobSection
+        id="notes"
+        title="Field notes"
+        summary={count(d.voiceNotes.length, "note", "notes")}
+        open={isOpen("notes", true)}
+        onToggle={(open) => setSectionOpen("notes", open)}
+      >
         <VoiceSection jobId={jobId} data={d} memberName={memberName} capture={capture} onChange={() => void detail.reload()} />
-      </div>
-      <div id="jobsec-costs" className="jobsec">
+      </JobSection>
+      <JobSection
+        id="costs"
+        title="Costs"
+        summary={
+          role === "office"
+            ? `${money(d.totals.costCents)} · ${count(d.costs.length, "cost", "costs")}`
+            : count(d.costs.length, "cost", "costs")
+        }
+        open={isOpen("costs", d.costs.length > 0)}
+        onToggle={(open) => setSectionOpen("costs", open)}
+      >
         <CostsSection jobId={jobId} data={d} role={role} capture={capture} onChange={() => void detail.reload()} />
-      </div>
+      </JobSection>
       {role === "office" && (
-        <div id="jobsec-invoices" className="jobsec">
+        <JobSection
+          id="invoices"
+          title="Invoices & payments"
+          summary={count(d.invoices.length, "invoice", "invoices")}
+          open={isOpen(
+            "invoices",
+            d.invoices.length > 0 || ["done", "invoiced", "paid"].includes(j.status),
+          )}
+          onToggle={(open) => setSectionOpen("invoices", open)}
+        >
           <InvoiceSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
-        </div>
+        </JobSection>
       )}
       {role === "office" && d.features.customerTexts && (
-        <div id="jobsec-texts" className="jobsec">
+        <JobSection
+          id="texts"
+          title="Text the customer"
+          summary={count(d.updates.length, "draft", "drafts")}
+          open={isOpen("texts", false)}
+          onToggle={(open) => setSectionOpen("texts", open)}
+        >
           <ClientTextsSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
-        </div>
+        </JobSection>
       )}
-      <div id="jobsec-history" className="jobsec">
-        <HistorySection data={d} />
-      </div>
       {role === "office" && (
-        <div id="jobsec-manage" className="jobsec">
+        <JobSection
+          id="details"
+          title="Job details & schedule"
+          summary={j.scheduledDate ? `Scheduled ${j.scheduledDate}` : undefined}
+          open={isOpen("details", false)}
+          onToggle={(open) => setSectionOpen("details", open)}
+        >
+          <EditJobSection data={d} onChange={() => void detail.reload()} />
+        </JobSection>
+      )}
+      <JobSection
+        id="history"
+        title="History — what happened on this job"
+        summary={count(d.events.length, "event", "events")}
+        open={isOpen("history", false)}
+        onToggle={(open) => setSectionOpen("history", open)}
+      >
+        <HistorySection data={d} />
+      </JobSection>
+      {role === "office" && (
+        <JobSection
+          id="manage"
+          title="Job actions"
+          summary="Duplicate · archive · delete"
+          open={isOpen("manage", false)}
+          onToggle={(open) => setSectionOpen("manage", open)}
+          hideInnerTitle
+        >
+          <JobActionsCard
+            jobId={jobId}
+            data={d}
+            onJump={jumpTo}
+            onChange={() => void detail.reload()}
+            onDuplicated={(id) => router.push(`/jobs/${id}`)}
+          />
           <JobSettingsSection jobId={jobId} data={d} onDeleted={onBack} onChange={() => void detail.reload()} />
-        </div>
+        </JobSection>
       )}
     </div>
   );
 }
 
+
+// Collapsible job section: one tappable header row (icon + title +
+// count summary + chevron) so a closed section is a single line
+// instead of a screen of scroll. Children stay mounted while
+// closed (hidden, not unmounted) so half-typed forms survive a
+// collapse. The inner Section's own heading is hidden — this
+// header replaces it, same icon/title either way.
+function JobSection({
+  id,
+  title,
+  summary,
+  open,
+  onToggle,
+  hideInnerTitle,
+  children,
+}: {
+  id: string;
+  title: string;
+  summary?: string;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  hideInnerTitle?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div id={`jobsec-${id}`} className="jobsec">
+      <button
+        type="button"
+        className="jobsec-head"
+        aria-expanded={open}
+        aria-label={`${open ? "Collapse" : "Expand"} the ${title} section`}
+        onClick={() => onToggle(!open)}
+      >
+        <span className="jobsec-head-title">
+          <HeadingIcon title={title} />
+          {title}
+        </span>
+        {summary && <span className="jobsec-head-summary">{summary}</span>}
+        <span aria-hidden className={`jobsec-chevron${open ? " jobsec-chevron-open" : ""}`}>
+          ▾
+        </span>
+      </button>
+      <div className={`jobsec-body${hideInnerTitle ? " jobsec-hide-title" : ""}`} hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 // --- Job actions (not estimate-gated) ------------------------------------------
 
