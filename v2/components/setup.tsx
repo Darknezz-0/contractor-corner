@@ -31,6 +31,7 @@ import {
   type WorkspaceFeatures,
   SIZE_OPTIONS,
 } from "@/lib/features";
+import { HeadingIcon } from "@/components/heading-icon";
 
 export type SetupSectionId =
   | "account" | "features" | "team" | "advisor" | "billing" | "data" | "help";
@@ -239,13 +240,14 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
             ← Setup
           </Link>
           <h2 className="page-title" style={{ marginTop: "0.25rem" }}>
+            <HeadingIcon title={activeSection?.title ?? "Setup"} />
             {activeSection?.title ?? "Setup"}
           </h2>
           {activeSection && <p className="page-subtitle">{activeSection.desc}</p>}
         </>
       ) : (
         <>
-          <h2 className="page-title" style={{ marginTop: "0.5rem" }}>Setup</h2>
+          <h2 className="page-title" style={{ marginTop: "0.5rem" }}><HeadingIcon icon="gear" />Setup</h2>
           <p className="page-subtitle">Pick a section. Everything saves as you go or when you tap Save.</p>
         </>
       )}

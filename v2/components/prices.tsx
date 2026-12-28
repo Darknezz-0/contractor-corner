@@ -11,6 +11,7 @@ import { getState } from "@/lib/actions/state";
 import { useLoad } from "@/components/outbox-context";
 import { Card, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
 import { errText, parseDollars } from "@/lib/helpers";
+import { HeadingIcon } from "@/components/heading-icon";
 
 type PriceRow = { description: string; unit: string; price: string; kind: "labor" | "material" | "other" };
 
@@ -66,7 +67,7 @@ export function PricesView() {
 
   return (
     <div>
-      <h2 className="page-title" style={{ marginTop: "1rem" }}>Price book</h2>
+      <h2 className="page-title" style={{ marginTop: "1rem" }}><HeadingIcon icon="tag" />Price book</h2>
       <p className="page-subtitle">
         Your standard prices, set once. Saving makes a <strong>new version</strong> — quotes
         already built from an older version keep their original prices.

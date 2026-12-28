@@ -17,6 +17,7 @@ import { Card, ChecklistBtn, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/
 import { errText, money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
 import type { Capture } from "@/lib/outbox";
 import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
+import { HeadingIcon } from "@/components/heading-icon";
 
 export function MoneyBoard({ dash }: { dash: Dashboard }) {
   const cells: { label: string; value: number; tone?: string }[] = [
@@ -332,7 +333,7 @@ export function JobsView() {
       <Card>
         <div className="row-between-center">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p className="section-title" style={{ margin: 0 }}>⚡ Quick estimate</p>
+            <p className="section-title" style={{ margin: 0 }}><HeadingIcon icon="calculator" />Quick estimate</p>
             <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>
               In the field or out on a bid? Start with photos and talk — no
               customer or job needed first. Office and field both.
@@ -364,7 +365,7 @@ export function JobsView() {
       />
 
       <div className="page-head">
-        <h2 className="page-title">Jobs</h2>
+        <h2 className="page-title"><HeadingIcon icon="briefcase" />Jobs</h2>
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
       </div>
       <p className="page-subtitle">Every job from lead to paid. Open a job, edit its details, or jump straight to the estimate — your call.</p>

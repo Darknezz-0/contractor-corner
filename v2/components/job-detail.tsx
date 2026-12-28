@@ -32,6 +32,7 @@ import {
   STATUS_LABEL,
   todayStr,
 } from "@/lib/helpers";
+import { HeadingIcon } from "@/components/heading-icon";
 import type { FrozenDoc, JobDetailData, JobStatus, LineItem, Role } from "@/lib/types";
 
 function nextStepHint(d: JobDetailData, role: Role): string {
@@ -245,7 +246,7 @@ export function JobDetail({
       </button>
       <div className="mt-1 row-between">
         <div style={{ minWidth: 0 }}>
-          <h2 className="job-title">{j.title}</h2>
+          <h2 className="job-title"><HeadingIcon icon="wrench" />{j.title}</h2>
           <p className="mt-1 text-sm muted" style={{ margin: "0.25rem 0 0" }}>
             {j.customerName}
             {j.address ? ` · ${j.address}` : ""}

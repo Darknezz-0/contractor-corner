@@ -24,6 +24,7 @@ import { useLoad } from "@/components/outbox-context";
 import { Card, ErrBox, GhostBtn, PrimaryBtn } from "@/components/ui";
 import { errText, fileToResizedBase64, money, parseDollars } from "@/lib/helpers";
 import { QUICK_ESTIMATE_FREE_NOTE } from "@/lib/quick-estimate-core";
+import { HeadingIcon } from "@/components/heading-icon";
 
 export function QuickEstimatesView() {
   const router = useRouter();
@@ -57,7 +58,7 @@ export function QuickEstimatesView() {
   return (
     <div>
       <div className="page-head">
-        <h2 className="page-title">Quick estimates</h2>
+        <h2 className="page-title"><HeadingIcon icon="calculator" />Quick estimates</h2>
         <PrimaryBtn onClick={() => void start()} disabled={busy}>
           {busy ? "Starting…" : "⚡ Quick estimate"}
         </PrimaryBtn>
@@ -182,6 +183,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
   }>(null);
   const [customerPick, setCustomerPick] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
 
   const data: Detail | null = load.data;
   const d =
@@ -275,6 +277,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
       return "Photo added. Now talk through the work and the Advisor will draft from both.";
     });
     if (fileRef.current) fileRef.current.value = "";
+    if (cameraRef.current) cameraRef.current.value = "";
   };
 
   const saveLine = () =>
@@ -327,6 +330,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
     <div>
       <div className="page-head">
         <h2 className="page-title">
+          <HeadingIcon icon="calculator" />
           {data.estimate.title || data.estimate.customerName || "Quick estimate"}
         </h2>
         <GhostBtn onClick={() => router.push("/estimates")}>All estimates</GhostBtn>
@@ -367,26 +371,43 @@ export function QuickEstimateDetail({ id }: { id: number }) {
       {isDraft && (
         <>
           <Card>
-            <p className="section-title">1. Photos &amp; talk</p>
+            <p className="section-title"><HeadingIcon icon="camera" />1. Photos &amp; talk</p>
             <p className="text-xs muted">
-              Add photos first, then talk through the work — the Advisor drafts
-              the lines from both. Prices come only from what you say or your
-              price book, never invented.
+              Tap a button below to add photos, then talk through the work —
+              the Advisor drafts the lines from both. Prices come only from
+              what you say or your price book, never invented.
             </p>
-            <div className="mt-2 row-wrap">
+            <div className="mt-2 btn-stack">
               <PrimaryBtn
+                onClick={() => cameraRef.current?.click()}
+                disabled={busy === "photo"}
+              >
+                {busy === "photo" ? "Adding…" : "📷 Take a photo"}
+              </PrimaryBtn>
+              <GhostBtn
                 onClick={() => fileRef.current?.click()}
                 disabled={busy === "photo"}
               >
-                {busy === "photo" ? "Adding…" : "📷 Add photos"}
-              </PrimaryBtn>
+                🖼 Choose photos from gallery
+              </GhostBtn>
+              {/* Camera: capture opens the rear camera on Android.
+                  Gallery: no capture, multiple picks allowed. */}
+              <input
+                ref={cameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                aria-label="Take a photo for this estimate"
+                onChange={(e) => void addPhotos(e.target.files)}
+              />
               <input
                 ref={fileRef}
                 type="file"
                 accept="image/*"
                 multiple
                 hidden
-                aria-label="Add estimate photos"
+                aria-label="Choose estimate photos from gallery"
                 onChange={(e) => void addPhotos(e.target.files)}
               />
             </div>
@@ -450,7 +471,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
 
           <Card>
             <div className="row-between">
-              <p className="section-title">2. Lines</p>
+              <p className="section-title"><HeadingIcon icon="list" />2. Lines</p>
               <span className="money-amt" style={{ fontWeight: 700 }}>
                 {money(data.totalCents)}
               </span>
@@ -651,7 +672,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
           </Card>
 
           <Card>
-            <p className="section-title">3. Customer (optional for now)</p>
+            <p className="section-title"><HeadingIcon icon="users" />3. Customer (optional for now)</p>
             <div className="form-stack">
               <div className="grid-2">
                 <div>
@@ -737,7 +758,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
           </Card>
 
           <Card>
-            <p className="section-title">4. They said yes?</p>
+            <p className="section-title"><HeadingIcon icon="check" />4. They said yes?</p>
             <p className="text-sm muted">
               Convert this into a customer + job. Lines, photos, and notes move
               over — nothing is lost. The job is assigned to{" "}

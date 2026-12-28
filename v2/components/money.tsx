@@ -17,6 +17,7 @@ import { Card, GhostBtn, Section } from "@/components/ui";
 import { MoneyBoard } from "@/components/jobs";
 import { errText, money, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
 import type { Dashboard, JobStatus } from "@/lib/types";
+import { HeadingIcon } from "@/components/heading-icon";
 
 const CHECK_LABEL: Record<string, string> = {
   unpaid_invoices: "Unpaid invoices",
@@ -117,7 +118,7 @@ export function MoneyView() {
 
   return (
     <div>
-      <h2 className="page-title" style={{ marginTop: "1rem" }}>Money</h2>
+      <h2 className="page-title" style={{ marginTop: "1rem" }}><HeadingIcon icon="money" />Money</h2>
       <p className="page-subtitle">What&apos;s owed, what&apos;s paid, and what needs chasing.</p>
       <MoneyBoard dash={d} />
 

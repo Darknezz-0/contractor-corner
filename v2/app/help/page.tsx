@@ -1,3 +1,4 @@
+import { HeadingIcon } from "@/components/heading-icon";
 // Public help center (Dec 18, 2026): self-help first, human one tap
 // away. Restyled Dec 26, 2026 to match the black/gold app pages.
 const SECTIONS: { title: string; lines: string[] }[] = [
@@ -50,11 +51,11 @@ const SECTIONS: { title: string; lines: string[] }[] = [
 export default function Page() {
   return (
     <main style={{ maxWidth: 760, margin: "0 auto", padding: "2rem 1rem 4rem" }}>
-      <h1 className="page-title">FieldNDesk help</h1>
+      <h1 className="page-title"><HeadingIcon icon="help" />FieldNDesk help</h1>
       <p className="page-subtitle">Plain answers, no jargon. Email: support@fieldndesk.com</p>
       {SECTIONS.map((s) => (
         <section key={s.title} className="section">
-          <h2 className="section-title" style={{ fontSize: "1.25rem" }}>{s.title}</h2>
+          <h2 className="section-title" style={{ fontSize: "1.25rem" }}><HeadingIcon title={s.title} />{s.title}</h2>
           <div className="card">
             {s.lines.map((line, i) => (
               <p key={i} className="text-sm" style={i === 0 ? { margin: 0 } : { margin: "0.5rem 0 0" }}>

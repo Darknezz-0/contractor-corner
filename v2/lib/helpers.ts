@@ -17,14 +17,14 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
 // Status dots: slate for early states, safety orange for active work,
 // green for done/paid, amber for invoiced, gray for cancelled.
 export const STATUS_DOT: Record<JobStatus, string> = {
-  lead: "#a99e83",
-  quoted: "#b8ad94",
+  lead: "#8a7d5f",
+  quoted: "#77683f",
   scheduled: "#c9a227",
-  in_progress: "#e6c34d",
-  done: "#4cc38a",
-  invoiced: "#f5c04e",
-  paid: "#2fbf8f",
-  cancelled: "#8a8069",
+  in_progress: "#b8921f",
+  done: "#2e9e66",
+  invoiced: "#c98a0a",
+  paid: "#1f9d74",
+  cancelled: "#6f6450",
 };
 
 export function money(cents: number): string {

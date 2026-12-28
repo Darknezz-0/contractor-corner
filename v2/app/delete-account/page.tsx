@@ -1,7 +1,8 @@
+import { HeadingIcon } from "@/components/heading-icon";
 export default function DeleteAccountPage() {
   return (
     <main style={{ maxWidth: 640, margin: "0 auto", padding: "2rem 1rem 4rem", lineHeight: 1.6 }}>
-      <h1 className="page-title">Delete your FieldNDesk account</h1>
+      <h1 className="page-title"><HeadingIcon icon="trash" />Delete your FieldNDesk account</h1>
       <p>You can delete your account inside FieldNDesk:</p>
       <ol>
         <li>Sign in at fieldndesk.com.</li>

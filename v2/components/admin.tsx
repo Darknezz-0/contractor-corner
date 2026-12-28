@@ -12,6 +12,7 @@ import { buildFunnel } from "@/lib/funnel";
 import { SYSTEM_EVENT_TYPES } from "@/lib/system-log-core";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
 import { errText } from "@/lib/helpers";
+import { HeadingIcon } from "@/components/heading-icon";
 
 type Overview = Awaited<ReturnType<typeof getAdminOverview>>;
 const TABS = ["Dashboard", "Businesses", "Billing / Trials", "Support", "Login Help", "System Logs", "Audit Log"] as const;
@@ -111,7 +112,7 @@ export function AdminView() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
         <div>
           <h1 className="page-title" style={{ marginTop: "1rem" }}>
-            Platform Admin
+            <HeadingIcon icon="shield" />Platform Admin
           </h1>
           <p className="page-subtitle">
             FieldNDesk operations · signed in as {data.adminEmail}

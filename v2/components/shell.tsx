@@ -13,6 +13,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { OutboxProvider, useOutbox } from "@/components/outbox-context";
 import { CCMark } from "@/components/ui";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { scrollPageToTop } from "@/lib/helpers";
 import { signOut } from "@/lib/actions/auth";
 import type { Role } from "@/lib/types";
@@ -159,6 +160,7 @@ function ShellInner({
               {pendingCount} to sync
             </button>
           )}
+          <ThemeToggle />
           {pathname !== "/admin" && (
             <button
               type="button"

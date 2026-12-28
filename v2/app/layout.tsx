@@ -3,6 +3,8 @@ import "./globals.css";
 import { StaleGuard } from "@/components/stale-guard";
 import { CookieConsentBanner } from "@/components/cookie-consent";
 import { OfflineBanner } from "@/components/offline-banner";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "FieldNDesk",
@@ -13,13 +15,17 @@ export const viewport: Viewport = { themeColor: "#050505" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
       <body>
+        {/* Saved light choice applies before first paint; with no
+            saved choice the black/gold dark default stands. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* Google Analytics loads inside CookieConsentBanner, only
             after the visitor accepts analytics cookies. */}
         <StaleGuard />
         <OfflineBanner />
         {children}
+        <ThemeToggle floating />
         <CookieConsentBanner />
       </body>
     </html>

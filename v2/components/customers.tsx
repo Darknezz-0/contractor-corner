@@ -13,6 +13,7 @@ import { Card, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui"
 import { errText, money, newClientId } from "@/lib/helpers";
 import type { Capture } from "@/lib/outbox";
 import type { Customer } from "@/lib/types";
+import { HeadingIcon } from "@/components/heading-icon";
 
 export function CustomersView() {
   const router = useRouter();
@@ -53,7 +54,7 @@ export function CustomersView() {
   return (
     <div>
       <div className="page-head">
-        <h2 className="page-title">Customers</h2>
+        <h2 className="page-title"><HeadingIcon icon="users" />Customers</h2>
         <PrimaryBtn
           onClick={() => {
             setError(null);
@@ -172,7 +173,7 @@ export function CustomersView() {
                 </div>
                 {openId === c.id && (
                   <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
-                    <h3 className="section-title">{c.name}</h3>
+                    <h3 className="section-title"><HeadingIcon icon="users" />{c.name}</h3>
                     <p className="text-sm muted" style={{ margin: "0.25rem 0" }}>
                       {c.phone || "No phone"}{c.email ? ` · ${c.email}` : ""}{c.address ? ` · ${c.address}` : ""}
                     </p>

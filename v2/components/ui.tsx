@@ -6,6 +6,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { APP_UPDATED_MSG, STATUS_DOT, STATUS_LABEL, friendlyErrString } from "@/lib/helpers";
 import type { JobStatus } from "@/lib/types";
+import { HeadingIcon } from "@/components/heading-icon";
 
 // Brand: Rob's gold FieldNDesk logo (Dec 24, 2026) — gold roofline
 // and N, white wordmark on black. logo-mark is the smaller render
@@ -49,7 +50,7 @@ export function Section({
   return (
     <section className="section" id={id}>
       <div className="section-head">
-        <h3 className="section-title">{title}</h3>
+        <h3 className="section-title"><HeadingIcon title={title} />{title}</h3>
         {right}
       </div>
       {children}
