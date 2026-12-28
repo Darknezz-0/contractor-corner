@@ -491,6 +491,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
                           {" "}
                           · {i.qty} × {money(i.unitPriceCents)}
                           {i.status === "draft" ? " · draft" : " · approved"}
+                          {i.unitPriceCents === 0 ? " · needs a price" : ""}
                         </span>
                       </span>
                       <strong className="money-amt">

@@ -106,3 +106,9 @@ test("quick estimate photo buttons say camera vs gallery plainly", () => {
   const gallery = qe.match(/aria-label="Choose estimate photos from gallery"/);
   assert.ok(gallery);
 });
+
+test("unpriced draft lines are flagged, never filled with invented prices", () => {
+  const qe = readFileSync("components/quick-estimates.tsx", "utf8");
+  assert.match(qe, /needs a price/);
+  assert.match(qe, /office approves before anything goes to a customer/);
+});
