@@ -4,6 +4,7 @@ import { StaleGuard } from "@/components/stale-guard";
 import { CookieConsentBanner } from "@/components/cookie-consent";
 import { OfflineBanner } from "@/components/offline-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { TinkerPublic } from "@/components/tinker-public";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -27,6 +28,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <ThemeToggle floating />
         <CookieConsentBanner />
+        {/* Tinker bubble: public pages only, never signed-in app. */}
+        <TinkerPublic />
       </body>
     </html>
   );
