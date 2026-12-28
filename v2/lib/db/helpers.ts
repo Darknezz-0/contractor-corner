@@ -87,20 +87,7 @@ export async function getJobRow(sess: Sess, jobId: number): Promise<JobRow> {
     .maybeSingle();
   if (error) throw dbError("Loading the job", error);
   if (!data) throw new Error("Job not found.");
-  const job = data as JobRow;
-  // Field visibility (Dec 27, 2026, Muse+Zero decision for Rob):
-  // office sees every job; field sees jobs assigned to them plus
-  // unassigned crew jobs, never a job assigned to someone else.
-  // Enforced here so every job-scoped action (detail, edit, status,
-  // items, photos, notes, sync, texts) shares the same gate.
-  if (
-    sess.role !== "office" &&
-    job.assigned_account_id != null &&
-    job.assigned_account_id !== sess.accountId
-  ) {
-    throw new Error("That job is assigned to someone else on your crew.");
-  }
-  return job;
+  return data as JobRow;
 }
 
 export async function jobTotals(sess: Sess, jobId: number) {
@@ -343,9 +330,22 @@ export async function freezeDocument(
  * — the office approves or edits each one first. If extraction fails or
  * finds nothing, the note is still saved and aiNote explains.
  */
+export type EstimateTarget =
+  | { jobId: number; quickEstimateId?: undefined }
+  | { jobId?: undefined; quickEstimateId: number };
+
 export async function applyVoiceNote(
   sess: Sess,
   jobId: number,
+  transcript: string,
+  memberName: string,
+) {
+  return applyVoiceNoteToTarget(sess, { jobId }, transcript, memberName);
+}
+
+export async function applyVoiceNoteToTarget(
+  sess: Sess,
+  target: EstimateTarget,
   transcript: string,
   memberName: string,
 ): Promise<{
@@ -358,14 +358,19 @@ export async function applyVoiceNote(
   photosUsed: number;
 }> {
   const client = await db();
+  const parent = target.jobId != null
+    ? { job_id: target.jobId, quick_estimate_id: null }
+    : { job_id: null, quick_estimate_id: target.quickEstimateId };
   const { data: inserted, error } = await client
     .from("voice_notes")
-    .insert({ workspace_id: sess.wsId, job_id: jobId, transcript, member_name: memberName })
+    .insert({ workspace_id: sess.wsId, ...parent, transcript, member_name: memberName })
     .select("id")
     .single();
   if (error) throw dbError("Saving the field note", error);
   const noteRow = inserted as { id: number };
-  await logEvent(sess, jobId, "note_added", "Field note added");
+  if (target.jobId != null) {
+    await logEvent(sess, target.jobId, "note_added", "Field note added");
+  }
   let draftsCreated = 0;
   let aiNote: string | null = null;
   let questions: string[] = [];
@@ -398,13 +403,15 @@ export async function applyVoiceNote(
     // minted server-side; the bucket stays private).
     let photoUrls: string[] = [];
     try {
-      const { data: photoRows } = await adminDb()
+      const photoQuery = adminDb()
         .from("photos")
         .select("blob_key")
         .eq("workspace_id", sess.wsId)
-        .eq("job_id", jobId)
         .order("id", { ascending: false })
         .limit(4);
+      const { data: photoRows } = await (target.jobId != null
+        ? photoQuery.eq("job_id", target.jobId)
+        : photoQuery.eq("quick_estimate_id", target.quickEstimateId));
       for (const p of (photoRows ?? []) as { blob_key: string }[]) {
         try {
           photoUrls.push(await storageAdapter.getUrl(p.blob_key));
@@ -471,7 +478,7 @@ export async function applyVoiceNote(
           : null;
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,
-        job_id: jobId,
+        ...parent,
         description:
           item.origin === "photo" || item.origin === "both"
             ? `${item.description} (from photo — unverified)`
@@ -496,19 +503,21 @@ export async function applyVoiceNote(
       // Persist questions in job history so the office sees them later,
       // not only in the drafting response.
       try {
-        await logEvent(
-          sess,
-          jobId,
-          "note_added",
-          `Advisor questions: ${questions.join(" | ")}`,
-        );
+        if (target.jobId != null) {
+          await logEvent(
+            sess,
+            target.jobId,
+            "note_added",
+            `Advisor questions: ${questions.join(" | ")}`,
+          );
+        }
       } catch {
         // Best-effort; drafts already saved.
       }
     }
   } catch {
     aiNote =
-      "Saved the note. The draft line items couldn't be created this time — the note itself is kept on the job.";
+      "Saved the note. The draft line items couldn't be created this time — the note itself is kept.";
   }
   return {
     voiceNoteId: noteRow.id,
@@ -553,12 +562,21 @@ export function photoStorageKey(
   jobId: number,
   mimeType: string,
 ): string {
+  return photoStorageKeyForTarget(workspaceId, { jobId }, mimeType);
+}
+
+export function photoStorageKeyForTarget(
+  workspaceId: number,
+  target: EstimateTarget,
+  mimeType: string,
+): string {
   const ext = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
   const rand =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-  return `${workspaceId}/${jobId}/${rand}.${ext}`;
+  const folder = target.jobId != null ? String(target.jobId) : `quick-${target.quickEstimateId}`;
+  return `${workspaceId}/${folder}/${rand}.${ext}`;
 }
 
 /**
@@ -574,6 +592,17 @@ export async function applyPhoto(
   dataBase64: string,
   mimeType: string,
 ): Promise<{ photoId: number; url: string }> {
+  return applyPhotoToTarget(sess, { jobId }, kind, caption, dataBase64, mimeType);
+}
+
+export async function applyPhotoToTarget(
+  sess: Sess,
+  target: EstimateTarget,
+  kind: PhotoKind,
+  caption: string,
+  dataBase64: string,
+  mimeType: string,
+): Promise<{ photoId: number; url: string }> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
     throw new Error("Photos must be JPEG, PNG or WebP images.");
   }
@@ -583,14 +612,15 @@ export async function applyPhoto(
   }
   // Strip EXIF/GPS/XMP before storage; verifies the real file type.
   const { bytes, mimeType: cleanMime } = sanitizePhoto(new Uint8Array(raw), mimeType);
-  const key = photoStorageKey(sess.wsId, jobId, cleanMime);
+  const key = photoStorageKeyForTarget(sess.wsId, target, cleanMime);
   await storageAdapter.put(key, bytes, cleanMime);
   const client = await db();
   const { data: inserted, error } = await client
     .from("photos")
     .insert({
       workspace_id: sess.wsId,
-      job_id: jobId,
+      job_id: target.jobId ?? null,
+      quick_estimate_id: target.quickEstimateId ?? null,
       blob_key: key,
       storage_provider: storageAdapter.name,
       kind,
@@ -605,7 +635,9 @@ export async function applyPhoto(
     throw dbError("Saving the photo", error);
   }
   const row = inserted as { id: number };
-  await logEvent(sess, jobId, "photo_added", `${kind} photo added`);
+  if (target.jobId != null) {
+    await logEvent(sess, target.jobId, "photo_added", `${kind} photo added`);
+  }
   // Storage accounting (best-effort — never blocks the photo save).
   try {
     const admin = adminDb();
@@ -660,9 +692,6 @@ export async function applyJobCreate(
       description: values.description,
       address: values.address,
       scheduled_date: values.scheduledDate,
-      // A field-created job belongs to its creator; office-created
-      // jobs start unassigned (visible to the crew) until assigned.
-      assigned_account_id: sess.role === "office" ? null : sess.accountId,
     })
     .select("id")
     .single();

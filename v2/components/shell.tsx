@@ -31,6 +31,7 @@ const TABS: {
   match: (path: string) => boolean;
 }[] = [
   { href: "/jobs", label: "Jobs", match: (p) => p === "/jobs" || p.startsWith("/jobs/") },
+  { href: "/estimates", label: "Quick estimates", match: (p) => p === "/estimates" || p.startsWith("/estimates/") },
   { href: "/customers", label: "Customers", match: (p) => p === "/customers" },
   { href: "/money", label: "Money", officeOnly: true, feature: "moneyView", match: (p) => p === "/money" },
   { href: "/prices", label: "Prices", officeOnly: true, feature: "priceBook", match: (p) => p === "/prices" },

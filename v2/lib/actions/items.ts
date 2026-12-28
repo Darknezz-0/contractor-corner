@@ -146,7 +146,7 @@ export async function deleteLineItem(input: z.infer<typeof deleteLineItemRequest
       .eq("id", args.lineItemId)
       .eq("workspace_id", sess.wsId);
     if (delErr) throw dbError("Deleting the line item", delErr);
-    await logEvent(
+    if (item.job_id != null) await logEvent(
       sess,
       item.job_id,
       item.status === "draft" ? "item_rejected" : "item_removed",

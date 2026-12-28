@@ -72,7 +72,8 @@ export async function listJobs() {
   const custById = new Map(((custRes.data ?? []) as CustomerRow[]).map((c) => [c.id, c]));
   const quoteByJob = new Map<number, number>();
   const draftByJob = new Map<number, number>();
-  for (const i of (itemsRes.data ?? []) as { job_id: number; status: string; qty: number; unit_price_cents: number }[]) {
+  for (const i of (itemsRes.data ?? []) as { job_id: number | null; status: string; qty: number; unit_price_cents: number }[]) {
+    if (i.job_id == null) continue; // quick-estimate line, not on a job yet
     if (i.status === "approved") quoteByJob.set(i.job_id, (quoteByJob.get(i.job_id) ?? 0) + Math.round(Number(i.qty) * i.unit_price_cents));
     if (i.status === "draft") draftByJob.set(i.job_id, (draftByJob.get(i.job_id) ?? 0) + 1);
   }

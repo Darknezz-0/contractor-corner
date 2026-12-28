@@ -2,6 +2,7 @@
 // the "use server" action file, which may only export async functions.
 export const FULL_EXPORT_TABLES = [
   "customers",
+  "quick_estimates",
   "jobs",
   "line_items",
   "costs",

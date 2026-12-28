@@ -329,6 +329,23 @@ export function JobsView() {
 
   return (
     <div>
+      <Card>
+        <div className="row-between-center">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p className="section-title" style={{ margin: 0 }}>⚡ Quick estimate</p>
+            <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>
+              In the field or out on a bid? Start with photos and talk — no
+              customer or job needed first. Office and field both.
+            </p>
+          </div>
+          <PrimaryBtn
+            ariaLabel="Start a quick estimate"
+            onClick={() => router.push("/estimates")}
+          >
+            Start estimate
+          </PrimaryBtn>
+        </div>
+      </Card>
       {role === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} />}
       {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={role} />}
       {state && (

@@ -117,10 +117,30 @@ export interface JobRow {
   updated_at: string;
 }
 
+export type QuickEstimateStatus = "draft" | "converted" | "discarded";
+
+export interface QuickEstimateRow {
+  id: number;
+  workspace_id: number;
+  creator_account_id: string | null;
+  creator_name: string;
+  status: QuickEstimateStatus;
+  customer_name: string;
+  customer_phone: string;
+  address: string;
+  title: string;
+  description: string;
+  converted_customer_id: number | null;
+  converted_job_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LineItemRow {
   id: number;
   workspace_id: number;
-  job_id: number;
+  job_id: number | null;
+  quick_estimate_id?: number | null;
   description: string;
   qty: number;
   unit_price_cents: number;
@@ -144,7 +164,8 @@ export interface CostRow {
 export interface PhotoRow {
   id: number;
   workspace_id: number;
-  job_id: number;
+  job_id: number | null;
+  quick_estimate_id?: number | null;
   blob_key: string;
   storage_provider: string;
   kind: PhotoKind;
@@ -156,7 +177,8 @@ export interface PhotoRow {
 export interface VoiceNoteRow {
   id: number;
   workspace_id: number;
-  job_id: number;
+  job_id: number | null;
+  quick_estimate_id?: number | null;
   transcript: string;
   member_name: string;
   created_at: string;

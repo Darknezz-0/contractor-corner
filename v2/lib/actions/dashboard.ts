@@ -139,7 +139,8 @@ export async function getDashboard() {
   const { data: draftItems, error: draftsErr } = draftsRes;
   if (draftsErr) throw dbError("Loading draft line items", draftsErr);
   const draftsByJob = new Map<number, number>();
-  for (const di of (draftItems ?? []) as { job_id: number }[]) {
+  for (const di of (draftItems ?? []) as { job_id: number | null }[]) {
+    if (di.job_id == null) continue; // quick-estimate drafts are not job follow-ups
     if (jobById.get(di.job_id)?.archived_at != null) continue;
     draftsByJob.set(di.job_id, (draftsByJob.get(di.job_id) ?? 0) + 1);
   }
