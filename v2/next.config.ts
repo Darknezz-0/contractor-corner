@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
   // Supabase-first, fetch-style server code. No server SQLite, no Node-only
   // libraries in request paths.
   experimental: {
+    // Perf (Dec 27, 2026): reuse client router cache 30s for dynamic
+    // pages so returning to a just-visited tab is instant; screens
+    // still revalidate data behind it (useLoad SWR).
+    staleTimes: { dynamic: 30, static: 180 },
     serverActions: {
       // Photos travel as resized base64 in the v2 action path; allow a
       // generous body so a batch of captures does not get rejected.

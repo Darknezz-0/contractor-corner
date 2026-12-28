@@ -24,7 +24,6 @@ import {
   currentMonthPrefix,
   db,
   dbError,
-  invoicePaidCents,
 } from "@/lib/db/helpers";
 import { requireSess, workspaceFeatures } from "@/lib/db/session";
 import { dollars, monthPrefixChicago, monthPrefixOfDate } from "@/lib/money";
@@ -41,39 +40,37 @@ export async function getDashboard() {
   const sess = await requireSess();
   const client = await db();
   const prefix = currentMonthPrefix();
-  const { data: pays, error: paysErr } = await client
-    .from("payments")
-    .select("*")
-    .eq("workspace_id", sess.wsId);
+  // Perf (Dec 27, 2026): was 7 sequential queries + one payments
+  // query per invoice + one overrun check per job, all in series.
+  // Independent reads now run in one parallel round; invoice paid
+  // amounts come from the payments already fetched.
+  const [paysRes, ledgerRes, jobsRes, custRes, invRes, draftsRes, conflictsRes] =
+    await Promise.all([
+      client.from("payments").select("*").eq("workspace_id", sess.wsId),
+      adminDb().from("ledger_entries").select("*").eq("workspace_id", sess.wsId).order("id", { ascending: false }).limit(500),
+      client.from("jobs").select("*").eq("workspace_id", sess.wsId),
+      client.from("customers").select("*").eq("workspace_id", sess.wsId),
+      client.from("invoices").select("*").eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+      client.from("line_items").select("job_id").eq("workspace_id", sess.wsId).eq("status", "draft"),
+      adminDb().from("sync_conflicts").select("id").eq("workspace_id", sess.wsId).eq("state", "open"),
+    ]);
+  const { data: pays, error: paysErr } = paysRes;
   if (paysErr) throw dbError("Loading payments", paysErr);
   const payRows = (pays ?? []) as PaymentRow[];
   const collectedMonthCents = payRows
-    .filter((p) => monthPrefixOfDate(p.paid_date) === prefix)
-    .reduce((s, p) => s + p.amount_cents, 0);
-
-  const { data: ledgerRowsData, error: ledgerErr } = await adminDb()
-    .from("ledger_entries")
-    .select("*")
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false })
-    .limit(500);
+    .filter((pay) => monthPrefixOfDate(pay.paid_date) === prefix)
+    .reduce((sum, pay) => sum + pay.amount_cents, 0);
+  const { data: ledgerRowsData, error: ledgerErr } = ledgerRes;
   if (ledgerErr) throw dbError("Loading the money ledger", ledgerErr);
   const ledgerRows = (ledgerRowsData ?? []) as LedgerRow[];
   const profitMonthCents = ledgerRows
     .filter(
       (l) =>
         monthPrefixChicago(new Date(l.created_at)) === prefix &&
-        (l.type === "payment_received" ||
-          l.type === "cost_recorded" ||
-          l.type === "refund" ||
-          l.type === "adjustment"),
+        (l.type === "payment_received" || l.type === "cost_recorded" || l.type === "refund" || l.type === "adjustment"),
     )
-    .reduce((s, l) => s + l.amount_cents, 0);
-
-  const { data: allJobsData, error: jobsErr } = await client
-    .from("jobs")
-    .select("*")
-    .eq("workspace_id", sess.wsId);
+    .reduce((sum, l) => sum + l.amount_cents, 0);
+  const { data: allJobsData, error: jobsErr } = jobsRes;
   if (jobsErr) throw dbError("Loading jobs", jobsErr);
   const allJobs = (allJobsData ?? []) as JobRow[];
   // Field sees own assigned + unassigned jobs only (Dec 27, 2026);
@@ -89,26 +86,20 @@ export async function getDashboard() {
   const activeJobs = visibleJobs.filter((j) => j.archived_at == null);
   const statusCounts: Record<string, number> = {};
   for (const j of activeJobs) statusCounts[j.status] = (statusCounts[j.status] ?? 0) + 1;
-
-  const { data: custs, error: custErr } = await client
-    .from("customers")
-    .select("*")
-    .eq("workspace_id", sess.wsId);
+  const { data: custs, error: custErr } = custRes;
   if (custErr) throw dbError("Loading customers", custErr);
   const custById = new Map(((custs ?? []) as CustomerRow[]).map((c) => [c.id, c]));
   const jobById = new Map(allJobs.map((j) => [j.id, j]));
-
-  const { data: invs, error: invErr } = await client
-    .from("invoices")
-    .select("*")
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+  const { data: invs, error: invErr } = invRes;
   if (invErr) throw dbError("Loading invoices", invErr);
+  const paidByInvoice = new Map<number, number>();
+  for (const pay of payRows) {
+    paidByInvoice.set(pay.invoice_id, (paidByInvoice.get(pay.invoice_id) ?? 0) + pay.amount_cents);
+  }
   const unpaid = [];
   let outstandingCents = 0;
   for (const inv of (invs ?? []) as InvoiceRow[]) {
-    const paid = await invoicePaidCents(sess, inv.id);
-    const balance = inv.total_cents - paid;
+    const balance = inv.total_cents - (paidByInvoice.get(inv.id) ?? 0);
     if (balance > 0 && inv.status !== "paid") {
       const job = jobById.get(inv.job_id);
       const cust = job ? custById.get(job.customer_id) : undefined;
@@ -145,11 +136,7 @@ export async function getDashboard() {
       });
     }
   }
-  const { data: draftItems, error: draftsErr } = await client
-    .from("line_items")
-    .select("job_id")
-    .eq("workspace_id", sess.wsId)
-    .eq("status", "draft");
+  const { data: draftItems, error: draftsErr } = draftsRes;
   if (draftsErr) throw dbError("Loading draft line items", draftsErr);
   const draftsByJob = new Map<number, number>();
   for (const di of (draftItems ?? []) as { job_id: number }[]) {
@@ -179,12 +166,15 @@ export async function getDashboard() {
     // follow-up above): honour a dismissal of the same invoice.
     if (prefs.check_unpaid_invoices) {
       const today = new Date();
-      for (const u of unpaid) {
+      const overdueUnpaid = unpaid.filter((u) => {
         const inv = (invs as InvoiceRow[]).find((i) => i.id === u.invoiceId);
-        if (!inv?.due_date || inv.status !== "overdue") continue;
-        if (new Date(inv.due_date) >= today) continue;
-        const suppressed = await isSuppressed(sess, u.jobId, "unpaid_invoices", null);
-        if (suppressed) continue;
+        return inv?.due_date && inv.status === "overdue" && new Date(inv.due_date) < today;
+      });
+      const suppressedFlags = await Promise.all(
+        overdueUnpaid.map((u) => isSuppressed(sess, u.jobId, "unpaid_invoices", null)),
+      );
+      for (const [idx, u] of overdueUnpaid.entries()) {
+        if (suppressedFlags[idx]) continue;
         followUps.push({
           kind: "advisor_unpaid_invoice",
           text: `Invoice ${u.number} for ${u.customerName} is past due — ${dollars(u.balanceCents)} still owed. Worth chasing today?`,
@@ -225,22 +215,20 @@ export async function getDashboard() {
     // consume the monthly Advisor budget (recordUse: false) — see
     // lib/advisor/usage.ts.
     if (prefs.check_cost_overrun) {
-      for (const j of activeJobs) {
-        try {
-          await runOverrunCheck(sess, j.id, { recordUse: false });
-        } catch {
-          // Ignore — the dashboard must still load.
-        }
-      }
+      await Promise.all(
+        activeJobs.map(async (j) => {
+          try {
+            await runOverrunCheck(sess, j.id, { recordUse: false });
+          } catch {
+            // Ignore — the dashboard must still load.
+          }
+        }),
+      );
     }
   }
 
   // ---- Open sync conflicts surface as a follow-up ----
-  const { data: conflicts } = await adminDb()
-    .from("sync_conflicts")
-    .select("id")
-    .eq("workspace_id", sess.wsId)
-    .eq("state", "open");
+  const { data: conflicts } = conflictsRes;
   const openConflicts = (conflicts ?? []).length;
   if (openConflicts > 0) {
     followUps.push({

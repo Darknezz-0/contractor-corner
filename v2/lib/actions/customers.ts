@@ -20,16 +20,13 @@ import type { CustomerRow, JobRow } from "@/lib/db/types";
 export async function listCustomers() {
   const sess = await requireSess();
   const client = await db();
-  const { data: rows, error } = await client
-    .from("customers")
-    .select("*")
-    .eq("workspace_id", sess.wsId)
-    .order("name", { ascending: true });
+  const [custRes, jobsRes] = await Promise.all([
+    client.from("customers").select("*").eq("workspace_id", sess.wsId).order("name", { ascending: true }),
+    client.from("jobs").select("customer_id, assigned_account_id").eq("workspace_id", sess.wsId),
+  ]);
+  const { data: rows, error } = custRes;
   if (error) throw dbError("Listing customers", error);
-  const { data: allJobs, error: jobsErr } = await client
-    .from("jobs")
-    .select("customer_id, assigned_account_id")
-    .eq("workspace_id", sess.wsId);
+  const { data: allJobs, error: jobsErr } = jobsRes;
   if (jobsErr) throw dbError("Counting customer jobs", jobsErr);
   const counts = new Map<number, number>();
   for (const j of (allJobs ?? []) as Pick<

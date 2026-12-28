@@ -29,6 +29,7 @@ import {
   getMembership,
   getWorkspace,
   newInviteCode,
+  verifiedUser,
 } from "@/lib/db/session";
 import {
   presetForSize,
@@ -73,9 +74,7 @@ export type SessionResponse = z.infer<typeof sessionResponse>;
  */
 export async function getSession(): Promise<SessionResponse> {
   const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedUser(supabase);
   if (!user) {
     return {
       stage: "no_account",
@@ -94,23 +93,21 @@ export async function getSession(): Promise<SessionResponse> {
     ? await claimableWorkspace().catch(() => null)
     : null;
   const admin = createServiceSupabaseClient();
-  const { data: account } = await admin
-    .from("accounts")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: account }, membership] = await Promise.all([
+    admin.from("accounts").select("*").eq("id", user.id).maybeSingle(),
+    getMembership(user.id),
+  ]);
   if (!account) {
     return {
       stage: "no_account",
       accountName: "",
-      suggestedName: (user.user_metadata?.display_name as string) ?? "",
+      suggestedName: (user.userMetadata?.display_name as string) ?? "",
       businessName: "",
       role: null,
       claimableBusinessName: claimable?.business_name ?? null,
       ...noBusinessSession,
     };
   }
-  const membership = await getMembership(account.id);
   if (!membership) {
     return {
       stage: "no_business",

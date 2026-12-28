@@ -29,16 +29,44 @@ export interface Sess {
   workspace: WorkspaceRow;
 }
 
+/**
+ * Verified caller identity. Perf (Dec 27, 2026): getUser() is a
+ * network round trip to Supabase Auth on EVERY server action, and a
+ * screen fires several actions. getClaims() verifies the JWT
+ * signature locally (JWKS cached) when the project uses asymmetric
+ * signing keys — same trust, no round trip. Falls back to getUser()
+ * if claims are unavailable for any reason.
+ */
+export async function verifiedUser(
+  client: SupabaseClient,
+): Promise<{ id: string; email: string | null; userMetadata: Record<string, unknown> } | null> {
+  try {
+    const { data, error } = await client.auth.getClaims();
+    if (!error && data?.claims?.sub) {
+      return {
+        id: data.claims.sub,
+        email: (data.claims.email as string | undefined) ?? null,
+        userMetadata: (data.claims.user_metadata as Record<string, unknown> | undefined) ?? {},
+      };
+    }
+  } catch {
+    // fall through to getUser
+  }
+  const {
+    data: { user },
+    error,
+  } = await client.auth.getUser();
+  if (error || !user) return null;
+  return { id: user.id, email: user.email ?? null, userMetadata: user.user_metadata ?? {} };
+}
+
 /** The authed Supabase user + their accounts row (if one exists). */
 export async function getAuthAccount(
   supabase?: SupabaseClient,
 ): Promise<{ userId: string; userEmail: string | null; account: AccountRow | null }> {
   const client = supabase ?? (await createServerSupabaseClient());
-  const {
-    data: { user },
-    error,
-  } = await client.auth.getUser();
-  if (error || !user) {
+  const user = await verifiedUser(client);
+  if (!user) {
     throw new Error("Sign in first — your session has expired or was never started.");
   }
   const admin = createServiceSupabaseClient();
@@ -88,11 +116,8 @@ export async function requireSess(): Promise<Sess> {
   // Perf: account + membership both key off the auth user id, so
   // fetch them in parallel instead of two sequential round trips.
   const client = await createServerSupabaseClient();
-  const {
-    data: { user },
-    error,
-  } = await client.auth.getUser();
-  if (error || !user) {
+  const user = await verifiedUser(client);
+  if (!user) {
     throw new Error("Sign in first — your session has expired or was never started.");
   }
   const admin = createServiceSupabaseClient();

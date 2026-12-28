@@ -62,6 +62,15 @@ function ShellInner({
   const { pendingCount } = useOutbox();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
+  // Perf (Dec 27, 2026): menu links only exist while the menu is
+  // open, so Next never prefetched the other screens. Warm every
+  // tab's route + JS once the shell mounts so the first tap is fast.
+  useEffect(() => {
+    for (const t of TABS) router.prefetch(t.href);
+    router.prefetch("/setup/billing");
+    router.prefetch("/setup/help");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {

@@ -52,55 +52,59 @@ import type {
   VoiceNoteRow,
 } from "@/lib/db/types";
 
-/** Lists jobs, newest first, each with customer, totals, draft count. */
+/** Lists jobs, newest first, each with customer, totals, draft count.
+ * Perf (Dec 27, 2026 — Rob: "takes a minute page-to-page"): was
+ * 3 sequential queries PER JOB (items, costs, items again). Now
+ * 4 parallel queries total, totals computed in memory. */
 export async function listJobs() {
   const sess = await requireSess();
   const client = await db();
-  const { data: rows, error } = await client
-    .from("jobs")
-    .select("*")
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
-  if (error) throw dbError("Listing jobs", error);
-  const { data: custs, error: custErr } = await client
-    .from("customers")
-    .select("*")
-    .eq("workspace_id", sess.wsId);
-  if (custErr) throw dbError("Loading customers", custErr);
-  const custById = new Map(((custs ?? []) as CustomerRow[]).map((c) => [c.id, c]));
-  const out = [];
-  for (const j of (rows ?? []) as JobRow[]) {
-    const totals = await jobTotals(sess, j.id);
-    const { data: items } = await client
-      .from("line_items")
-      .select("status")
-      .eq("job_id", j.id)
-      .eq("workspace_id", sess.wsId);
-    out.push({
-      id: j.id,
-      customerId: j.customer_id,
-      customerName: custById.get(j.customer_id)?.name ?? "Unknown",
-      customerPhone: custById.get(j.customer_id)?.phone ?? "",
-      title: j.title,
-      description: j.description,
-      address: j.address,
-      status: j.status,
-      scheduledDate: j.scheduled_date,
-      archived: j.archived_at != null,
-      // Field sees the work, never the money.
-      quoteCents: sess.role === "office" ? totals.quoteCents : 0,
-      costCents: sess.role === "office" ? totals.costCents : 0,
-      profitCents: sess.role === "office" ? totals.profitCents : 0,
-      draftCount: ((items ?? []) as { status: string }[]).filter(
-        (i) => i.status === "draft",
-      ).length,
-      createdAt:
-        typeof j.created_at === "string"
-          ? j.created_at
-          : new Date(j.created_at).toISOString(),
-    });
+  const [jobsRes, custRes, itemsRes, costsRes] = await Promise.all([
+    client.from("jobs").select("*").eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+    client.from("customers").select("*").eq("workspace_id", sess.wsId),
+    client.from("line_items").select("job_id,status,qty,unit_price_cents").eq("workspace_id", sess.wsId),
+    client.from("costs").select("job_id,amount_cents").eq("workspace_id", sess.wsId),
+  ]);
+  if (jobsRes.error) throw dbError("Listing jobs", jobsRes.error);
+  if (custRes.error) throw dbError("Loading customers", custRes.error);
+  if (itemsRes.error) throw dbError("Loading line items", itemsRes.error);
+  if (costsRes.error) throw dbError("Loading costs", costsRes.error);
+  const custById = new Map(((custRes.data ?? []) as CustomerRow[]).map((c) => [c.id, c]));
+  const quoteByJob = new Map<number, number>();
+  const draftByJob = new Map<number, number>();
+  for (const i of (itemsRes.data ?? []) as { job_id: number; status: string; qty: number; unit_price_cents: number }[]) {
+    if (i.status === "approved") quoteByJob.set(i.job_id, (quoteByJob.get(i.job_id) ?? 0) + Math.round(Number(i.qty) * i.unit_price_cents));
+    if (i.status === "draft") draftByJob.set(i.job_id, (draftByJob.get(i.job_id) ?? 0) + 1);
   }
-  return { jobs: out };
+  const costByJob = new Map<number, number>();
+  for (const c of (costsRes.data ?? []) as { job_id: number; amount_cents: number }[]) {
+    costByJob.set(c.job_id, (costByJob.get(c.job_id) ?? 0) + c.amount_cents);
+  }
+  const office = sess.role === "office";
+  return {
+    jobs: ((jobsRes.data ?? []) as JobRow[]).map((j) => {
+      const quoteCents = quoteByJob.get(j.id) ?? 0;
+      const costCents = costByJob.get(j.id) ?? 0;
+      return {
+        id: j.id,
+        customerId: j.customer_id,
+        customerName: custById.get(j.customer_id)?.name ?? "Unknown",
+        customerPhone: custById.get(j.customer_id)?.phone ?? "",
+        title: j.title,
+        description: j.description,
+        address: j.address,
+        status: j.status,
+        scheduledDate: j.scheduled_date,
+        archived: j.archived_at != null,
+        // Field sees the work, never the money.
+        quoteCents: office ? quoteCents : 0,
+        costCents: office ? costCents : 0,
+        profitCents: office ? quoteCents - costCents : 0,
+        draftCount: draftByJob.get(j.id) ?? 0,
+        createdAt: typeof j.created_at === "string" ? j.created_at : new Date(j.created_at).toISOString(),
+      };
+    }),
+  };
 }
 
 const getJobRequest = z.object({ jobId: z.number().int() });
@@ -116,85 +120,71 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
   const sess = await requireSess();
   const client = await db();
   const job = await getJobRow(sess, args.jobId);
-  const cust = await getCustomerRow(sess, job.customer_id);
-  const { data: items, error: iErr } = await client
-    .from("line_items")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: true });
+  // Perf (Dec 27, 2026): was ~11 sequential queries + one signed-URL
+  // round trip per photo + one payments query per invoice. All
+  // independent reads now run in one parallel round; payments come
+  // back in one query grouped in memory; totals computed from the
+  // items/costs already fetched (no jobTotals re-query).
+  const [cust, itemsRes, costsRes, photosRes, notesRes, invRes, paysRes, docRes, eventRes, updRes] =
+    await Promise.all([
+      getCustomerRow(sess, job.customer_id),
+      client.from("line_items").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: true }),
+      client.from("costs").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: true }),
+      client.from("photos").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+      client.from("voice_notes").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+      client.from("invoices").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+      client.from("payments").select("id,invoice_id,amount_cents,kind,method,paid_date").eq("workspace_id", sess.wsId).order("id", { ascending: true }),
+      adminDb().from("documents").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+      adminDb().from("job_events").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }).limit(200),
+      client.from("client_updates").select("*").eq("job_id", job.id).eq("workspace_id", sess.wsId).order("id", { ascending: false }),
+    ]);
+  const { data: items, error: iErr } = itemsRes;
   if (iErr) throw dbError("Loading line items", iErr);
-  const { data: jobCosts, error: cErr } = await client
-    .from("costs")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: true });
+  const { data: jobCosts, error: cErr } = costsRes;
   if (cErr) throw dbError("Loading costs", cErr);
-  const { data: photoRows, error: pErr } = await client
-    .from("photos")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+  const { data: photoRows, error: pErr } = photosRes;
   if (pErr) throw dbError("Loading photos", pErr);
-  const photos = [];
-  for (const p of (photoRows ?? []) as PhotoRow[]) {
-    photos.push({
-      id: p.id,
-      url: await storageAdapter.getUrl(p.blob_key),
-      kind: p.kind,
-      caption: p.caption,
-    });
-  }
-  const { data: notes, error: nErr } = await client
-    .from("voice_notes")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+  const photos = await Promise.all(
+    ((photoRows ?? []) as PhotoRow[]).map(async (ph) => ({
+      id: ph.id,
+      url: await storageAdapter.getUrl(ph.blob_key),
+      kind: ph.kind,
+      caption: ph.caption,
+    })),
+  );
+  const { data: notes, error: nErr } = notesRes;
   if (nErr) throw dbError("Loading field notes", nErr);
-  const { data: invRows, error: invErr } = await client
-    .from("invoices")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+  const { data: invRows, error: invErr } = invRes;
   if (invErr) throw dbError("Loading invoices", invErr);
-  const invoices = [];
-  for (const inv of (invRows ?? []) as InvoiceRow[]) {
-    const { data: pays, error: payErr } = await client
-      .from("payments")
-      .select("*")
-      .eq("invoice_id", inv.id)
-      .eq("workspace_id", sess.wsId)
-      .order("id", { ascending: true });
-    if (payErr) throw dbError("Loading payments", payErr);
-    const payRows = (pays ?? []) as PaymentRow[];
-    invoices.push({
+  const { data: allPays, error: payErr } = paysRes;
+  if (payErr) throw dbError("Loading payments", payErr);
+  const paysByInvoice = new Map<number, PaymentRow[]>();
+  for (const pay of (allPays ?? []) as PaymentRow[]) {
+    const arr = paysByInvoice.get(pay.invoice_id) ?? [];
+    arr.push(pay);
+    paysByInvoice.set(pay.invoice_id, arr);
+  }
+  const invoices = ((invRows ?? []) as InvoiceRow[]).map((inv) => {
+    const payRows = paysByInvoice.get(inv.id) ?? [];
+    return {
       id: inv.id,
       jobId: inv.job_id,
       number: inv.number,
       totalCents: inv.total_cents,
-      paidCents: payRows.reduce((s, p) => s + p.amount_cents, 0),
+      paidCents: payRows.reduce((sum, pay) => sum + pay.amount_cents, 0),
       status: inv.status,
       issuedDate: inv.issued_date,
       dueDate: inv.due_date,
-      payments: payRows.map((p) => ({
-        id: p.id,
-        amountCents: p.amount_cents,
-        kind: p.kind,
-        method: p.method,
-        paidDate: p.paid_date,
+      payments: payRows.map((pay) => ({
+        id: pay.id,
+        amountCents: pay.amount_cents,
+        kind: pay.kind,
+        method: pay.method,
+        paidDate: pay.paid_date,
       })),
-    });
-  }
-  const { data: docRows, error: dErr } = await adminDb()
-    .from("documents")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+    };
+  });
+  const { data: docRows, error: dErr } = docRes;
   if (dErr) throw dbError("Loading issued documents", dErr);
   const documents = ((docRows ?? []) as DocumentRow[]).map((doc) => {
     let lines: SnapshotLine[] = [];
@@ -221,22 +211,15 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
           : new Date(doc.created_at).toISOString(),
     };
   });
-  const { data: eventRows, error: eErr } = await adminDb()
-    .from("job_events")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false })
-    .limit(200);
+  const { data: eventRows, error: eErr } = eventRes;
   if (eErr) throw dbError("Loading job history", eErr);
-  const { data: updRows, error: uErr } = await client
-    .from("client_updates")
-    .select("*")
-    .eq("job_id", job.id)
-    .eq("workspace_id", sess.wsId)
-    .order("id", { ascending: false });
+  const { data: updRows, error: uErr } = updRes;
   if (uErr) throw dbError("Loading client texts", uErr);
-  const totals = await jobTotals(sess, job.id);
+  const itemRows = (items ?? []) as LineItemRow[];
+  const quoteCents = itemRows.filter((i) => i.status === "approved").reduce((sum, i) => sum + Math.round(Number(i.qty) * i.unit_price_cents), 0);
+  const draftCents = itemRows.filter((i) => i.status === "draft").reduce((sum, i) => sum + Math.round(Number(i.qty) * i.unit_price_cents), 0);
+  const costCents = ((jobCosts ?? []) as CostRow[]).reduce((sum, c) => sum + c.amount_cents, 0);
+  const totals = { quoteCents, draftCents, costCents, profitCents: quoteCents - costCents };
   // Field sees the work, never the money: prices/costs zeroed,
   // invoices, frozen documents and customer texts (all money-bearing,
   // all office-only sections in the UI) withheld, history details
