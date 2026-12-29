@@ -37,3 +37,20 @@ test("both embed scripts are defer-loaded", () => {
   );
   assert.equal((source.match(/<script\s+defer/g) ?? []).length, 2);
 });
+
+test("animated avatar: states, brand ring, reduced motion", () => {
+  for (const needle of [
+    "fnd-bot-bob",
+    "fnd-bot-talk",
+    "fnd-bot-open",
+    "fnd-bot-typing",
+    "fnd-bot-talking",
+    "webchat:opened",
+    "webchat:closed",
+    "prefers-reduced-motion",
+    ".bpHeaderContentAvatarImage",
+    ".bpFabWrapper .bpFab",
+  ]) {
+    assert.ok(source.includes(needle), `missing ${needle}`);
+  }
+});
