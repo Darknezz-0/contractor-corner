@@ -12,14 +12,14 @@ export const metadata: Metadata = {
   description: "Quote-to-cash for solo contractors — estimates, invoices, payments, profit per job.",
 };
 
-export const viewport: Viewport = { themeColor: "#050505" };
+export const viewport: Viewport = { themeColor: "#f7f3e8" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <body>
-        {/* Saved light choice applies before first paint; with no
-            saved choice the black/gold dark default stands. */}
+        {/* Saved explicit choice applies before first paint; with no
+            saved choice the light default stands (Rob, Dec 29). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* Google Analytics loads inside CookieConsentBanner, only
             after the visitor accepts analytics cookies. */}

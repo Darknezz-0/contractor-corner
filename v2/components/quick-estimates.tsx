@@ -60,7 +60,7 @@ export function QuickEstimatesView() {
       <div className="page-head">
         <h2 className="page-title"><HeadingIcon icon="calculator" />Quick estimates</h2>
         <PrimaryBtn onClick={() => void start()} disabled={busy}>
-          {busy ? "Starting…" : "⚡ Quick estimate"}
+          {busy ? "Starting…" : "+ New quick estimate"}
         </PrimaryBtn>
       </div>
       <p className="page-subtitle">
@@ -88,7 +88,7 @@ export function QuickEstimatesView() {
             No open quick estimates
           </p>
           <p className="mt-1 text-sm muted">
-            Tap “⚡ Quick estimate” and start with a photo or just talk through
+            Tap “+ New quick estimate” and start with a photo or just talk through
             the work. Add the customer later, when they say yes.
           </p>
         </Card>
@@ -146,6 +146,7 @@ export function QuickEstimatesView() {
                       </span>
                     )}
                   </p>
+                  <span className="open-row-hint">Open estimate ›</span>
                 </button>
               </Card>
             </li>

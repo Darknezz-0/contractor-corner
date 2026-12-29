@@ -343,7 +343,7 @@ export function JobsView() {
             ariaLabel="Start a quick estimate"
             onClick={() => router.push("/estimates")}
           >
-            Start estimate
+            ⚡ Start estimate
           </PrimaryBtn>
         </div>
       </Card>
@@ -366,7 +366,7 @@ export function JobsView() {
 
       <div className="page-head">
         <h2 className="page-title"><HeadingIcon icon="briefcase" />Jobs</h2>
-        <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close" : "+ New job"}</PrimaryBtn>
+        <GhostBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close new job form" : "+ New job"}</GhostBtn>
       </div>
       <p className="page-subtitle">Every job from lead to paid. Open a job, edit its details, or jump straight to the estimate — your call.</p>
 

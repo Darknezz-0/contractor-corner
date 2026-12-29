@@ -13,18 +13,18 @@ import {
 } from "../lib/theme";
 import { headingIconForTitle } from "../lib/heading-icons";
 
-test("dark black/gold is the default; only a saved light choice opts in", () => {
-  assert.equal(resolveTheme(null), "dark");
-  assert.equal(resolveTheme(undefined), "dark");
+test("light is the default; a saved explicit choice always wins", () => {
+  assert.equal(resolveTheme(null), "light");
+  assert.equal(resolveTheme(undefined), "light");
   assert.equal(resolveTheme("dark"), "dark");
-  assert.equal(resolveTheme("system"), "dark");
+  assert.equal(resolveTheme("system"), "light");
   assert.equal(resolveTheme("light"), "light");
   assert.equal(nextTheme("dark"), "light");
   assert.equal(nextTheme("light"), "dark");
   assert.equal(themeToggleLabel("dark"), "Switch to light mode");
   assert.equal(themeToggleLabel("light"), "Switch to dark mode");
   assert.match(THEME_INIT_SCRIPT, new RegExp(THEME_STORAGE_KEY));
-  assert.match(THEME_INIT_SCRIPT, /"light"\?"light":"dark"/);
+  assert.match(THEME_INIT_SCRIPT, /"dark"\?"dark":"light"/);
 });
 
 function luminance(hex: string): number {
@@ -74,7 +74,7 @@ test("toggle is wired in shell and on public screens, persists locally", () => {
   const toggle = readFileSync("components/theme-toggle.tsx", "utf8");
   assert.match(shell, /<ThemeToggle \/>/);
   assert.match(layout, /<ThemeToggle floating \/>/);
-  assert.match(layout, /data-theme="dark"/);
+  assert.match(layout, /data-theme="light"/);
   assert.match(toggle, /localStorage\.setItem\(THEME_STORAGE_KEY/);
   assert.doesNotMatch(toggle, /OpenAI|Supabase|GPT-/);
 });

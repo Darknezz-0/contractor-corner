@@ -1,7 +1,7 @@
 "use client";
 
-// Light/dark toggle (Rob, Dec 28, 2026). Black/gold dark is the
-// default; light is for people who have a hard time seeing dark.
+// Light/dark toggle (Rob, Dec 29, 2026). Light is the default;
+// black/gold dark is the toggle preference. Saved choice wins.
 // Choice persists on the device. Header variant sits beside the
 // menu in the app shell; floating variant covers sign-in, public
 // and onboarding screens so the toggle is reachable everywhere.
@@ -17,7 +17,7 @@ import {
 } from "@/lib/theme";
 
 function currentTheme(): Theme {
-  if (typeof document === "undefined") return "dark";
+  if (typeof document === "undefined") return "light";
   return resolveTheme(document.documentElement.dataset.theme);
 }
 
@@ -34,7 +34,7 @@ function applyTheme(theme: Theme) {
 
 export function ThemeToggle({ floating = false }: { floating?: boolean }) {
   const pathname = usePathname();
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>("light");
   useEffect(() => {
     setTheme(currentTheme());
     const onStorage = (e: StorageEvent) => {
