@@ -1,6 +1,6 @@
 "use client";
 
-// Tinker chat bubble — PUBLIC pages only (Rob, Dec 28, 2026).
+// Punch List Pete chat bubble — PUBLIC pages only (Rob, Dec 28, 2026).
 // Never on signed-in app screens: no customer jobs, money, or
 // account data anywhere near a third-party chat widget.
 // Allowlist, not blocklist: a new app route gets no bubble by default.
@@ -57,7 +57,15 @@ body.fnd-bot-typing .bpHeaderContentAvatarImage,body.fnd-bot-typing .bpHeaderCon
 type BotpressApi = {
   close?: () => void;
   on?: (event: string, handler: (payload?: unknown) => void) => unknown;
+  config?: (cfg: { configuration: Record<string, string> }) => void;
 };
+
+// Punch List Pete (Rob, Dec 29, 2026) — name/avatar set from our side
+// via Botpress config; dashboard greeting text itself lives in Botpress.
+export const PETE_NAME = "Punch List Pete";
+export const PETE_AVATAR_URL = "https://fieldndesk.com/pete-avatar.svg";
+export const PETE_DESCRIPTION =
+  "I'm Punch List Pete with FieldNDesk — ask me about pricing, features, or getting started.";
 
 export function TinkerPublic() {
   const pathname = usePathname();
@@ -103,6 +111,18 @@ export function TinkerPublic() {
     const wire = (): boolean => {
       const bp = (window as unknown as { botpress?: BotpressApi }).botpress;
       if (!bp?.on) return false;
+      try {
+        bp.config?.({
+          configuration: {
+            botName: PETE_NAME,
+            botAvatar: PETE_AVATAR_URL,
+            fabImage: PETE_AVATAR_URL,
+            botDescription: PETE_DESCRIPTION,
+          },
+        });
+      } catch {
+        /* dashboard identity still shows if config is refused */
+      }
       bp.on("webchat:opened", () =>
         document.body.classList.add("fnd-bot-open"),
       );

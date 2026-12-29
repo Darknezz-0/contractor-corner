@@ -54,3 +54,14 @@ test("animated avatar: states, brand ring, reduced motion", () => {
     assert.ok(source.includes(needle), `missing ${needle}`);
   }
 });
+
+test("Punch List Pete name, avatar, description wired", () => {
+  for (const needle of [
+    "Punch List Pete",
+    "https://fieldndesk.com/pete-avatar.svg",
+    "botName: PETE_NAME",
+    "fabImage: PETE_AVATAR_URL",
+  ]) {
+    assert.ok(source.includes(needle), `missing ${needle}`);
+  }
+});
