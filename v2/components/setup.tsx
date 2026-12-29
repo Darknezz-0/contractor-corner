@@ -18,6 +18,7 @@ import { getState } from "@/lib/actions/state";
 import { getSyncStatus, listSyncConflicts, resolveSyncConflict } from "@/lib/actions/sync";
 import { useLoad, useOutbox } from "@/components/outbox-context";
 import { AdvisorAlertsSection, AdvisorPreferencesSection } from "@/components/advisor";
+import { GuidedAdvisorSetup } from "@/components/guided-advisor-setup";
 import { Card, CCMark, ErrBox, GhostBtn, PrimaryBtn, Section } from "@/components/ui";
 import { TrialChoiceCards } from "@/components/trial-choice";
 import { trialChoiceConfirmation } from "@/lib/trial-choice";
@@ -453,6 +454,15 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
 
 
       {section === "advisor" && state.features.advisorAlerts && (<>
+          {isOffice ? (
+            <GuidedAdvisorSetup compact />
+          ) : (
+            <Card>
+              <p className="text-sm" style={{ margin: 0 }}>
+                Business type, service area and pricing setup are kept by the office.
+              </p>
+            </Card>
+          )}
           <p className="section-title" style={{ fontSize: "1rem", marginTop: "0.75rem" }}>Advisor settings</p>
           <AdvisorPreferencesSection isOffice={isOffice} />
           <p className="section-title" style={{ fontSize: "1rem", marginTop: "1.25rem" }}>Advisor alerts</p>

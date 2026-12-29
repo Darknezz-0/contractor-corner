@@ -15,6 +15,7 @@
 import { z } from "zod";
 import type { SnapshotLine } from "@/lib/db/types";
 import { featureEnabled } from "@/lib/flags";
+import { dedupeAdvisorItems, scopeWarnings } from "@/lib/advisor/dedupe";
 
 export const DEFAULT_ADVISOR_MODEL = "gpt-4o-mini";
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
@@ -270,8 +271,7 @@ export function sanitizeExtractedItems(
   transcript: string,
 ): ExtractedItems {
   const stated = statedMoneyCents(transcript);
-  const seen = new Set<string>();
-  const items: ExtractedItems["items"] = [];
+  const rawItems: ExtractedItems["items"] = [];
 
   for (const item of value.items.slice(0, MAX_EXTRACTED_ITEMS)) {
     const description = advisorWording(
@@ -305,16 +305,12 @@ export function sanitizeExtractedItems(
         priceBasis = basis;
       }
     }
-    const key = [
-      description.toLowerCase(),
-      qty,
-      unitPriceCents ?? "null",
-      item.kind,
-    ].join("|");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({ description, qty, unitPriceCents, kind: item.kind, origin: item.origin ?? "note", suggestedLowCents, suggestedHighCents, priceConfidence, priceBasis });
+    rawItems.push({ description, qty, unitPriceCents, kind: item.kind, origin: item.origin ?? "note", suggestedLowCents, suggestedHighCents, priceConfidence, priceBasis });
   }
+  // Dedupe normalized item+unit: merge qty on matching price, flag
+  // conflicting duplicates for office check (never silently drop).
+  const deduped = dedupeAdvisorItems(rawItems);
+  const items = deduped.items;
   const cleanList = (list: string[] | undefined, max: number) =>
     (list ?? [])
       .map((t) => advisorWording(cleanText(t, 200)))
@@ -324,9 +320,15 @@ export function sanitizeExtractedItems(
     items,
     visibleInPhoto: cleanList(value.visibleInPhoto, 6),
     cannotVerify: cleanList(value.cannotVerify, 6),
-    questions: cleanList(value.questions, 3).map((q) =>
-      q.endsWith("?") ? q : `${q.replace(/[.\s]+$/, "")}?`,
-    ),
+    questions: [
+      ...cleanList(value.questions, 3).map((q) =>
+        q.endsWith("?") ? q : `${q.replace(/[.\s]+$/, "")}?`,
+      ),
+      ...(deduped.merged > 0
+        ? ["Duplicate lines were merged — confirm the combined quantities?"]
+        : []),
+      ...scopeWarnings(items, transcript),
+    ].slice(0, 6),
   };
 }
 
@@ -500,10 +502,17 @@ async function callStructured<T>(args: {
   }
 }
 
+export interface AdvisorBusinessContext {
+  businessTypes?: string;
+  serviceArea?: string;
+  serviceZip?: string;
+}
+
 export async function extractLineItemsWithModel(
   transcript: string,
   deps?: AdvisorModelDeps,
   imageUrls: string[] = [],
+  context: AdvisorBusinessContext = {},
 ): Promise<ExtractedItems | null> {
   const boundedTranscript = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
   if (!boundedTranscript.trim()) return null;
@@ -516,16 +525,25 @@ export async function extractLineItemsWithModel(
       "Return an empty items array when no billable item is explicitly stated.",
       "Never invent a quantity, material, or requirement. Never state permit or code requirements.",
       "Pricing order: exact price stated in the note goes in unitPriceCents and suggestion fields are null. Otherwise unitPriceCents is null and you may suggest a realistic unit-price RANGE in suggestedLowCents/suggestedHighCents with priceConfidence and a short priceBasis naming assumptions (scope, typical materials, labour time). Use high confidence only for common, well-defined work; medium when scope is mostly clear; low when region, brand, size, or hidden conditions are unknown — low means a wide range. Round ranges, never false precision. If you cannot ground a range, leave suggestion fields null.",
+      "Business context (guided setup) may name business types and a service area/ZIP: use it only to ground suggested ranges for that area and trade. Suggested prices are estimates, not live supplier prices — say so in priceBasis when location informed the range. For material items, the suggested range is estimated material COST before the company's internal markup (added later, never shown); for labor/other, the suggested range is the customer price range.",
       "unitPriceCents is the UNIT price in cents. Use null unless that exact unit price is stated in the note.",
       "If only a total is stated for multiple units or hours, use null for unitPriceCents.",
       "Hours worked are one labor item with qty equal to the stated hours and unitPriceCents null unless an exact hourly rate is stated.",
-      "Descriptions must be short and factual. Drafts always require office approval.",
+      "Descriptions must be short and factual. Drafts always require office approval. Never repeat the same item on multiple lines: combine quantities into one line per normalized item and unit (sizes differ = separate lines). Ask follow-up questions to confirm footage/lengths, shutoff locations, and wall/floor access where relevant.",
       imageUrls.length > 0
         ? "Job photos are attached. Draft line items for work the photos and note together support. Mark origin photo when an item comes only from a photo, both when note and photo support it, note when only the note states it. Separate what is visibleInPhoto from what you cannotVerify (hidden damage, exact measurements, brand/model, anything behind walls or under surfaces). Never assume unverifiable facts: put up to 3 short follow-up questions in questions instead. Quantities from photos are rough counts only when clearly countable; otherwise qty 1 and ask. Exact prices still come only from the note text, never from photos; photo-only items may carry a low-confidence suggested range at most."
         : "No photos are attached: origin is note for every item, visibleInPhoto and cannotVerify are empty, questions may hold up to 3 short follow-ups for missing scope details.",
       "Call the feature Advisor and never use the word AI in output.",
     ].join(" "),
-    input: { fieldNote: boundedTranscript, photoCount: Math.min(imageUrls.length, 4) },
+    input: {
+      fieldNote: boundedTranscript,
+      photoCount: Math.min(imageUrls.length, 4),
+      businessContext: {
+        businessTypes: cleanText(context.businessTypes ?? "", 200) || null,
+        serviceArea: cleanText(context.serviceArea ?? "", 120) || null,
+        serviceZip: cleanText(context.serviceZip ?? "", 10) || null,
+      },
+    },
     imageUrls,
     schemaName: "advisor_field_note_items",
     jsonSchema: extractionJsonSchema,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/actions/advisor";
 import { useLoad } from "@/components/outbox-context";
 import { AnswerAlertButtons } from "@/components/money";
+import { GuidedAdvisorSetup } from "@/components/guided-advisor-setup";
 import { Card, ErrBox, GhostBtn, PrimaryBtn } from "@/components/ui";
 import { errText } from "@/lib/helpers";
 import type { AdvisorPrefs } from "@/lib/types";
@@ -76,6 +77,7 @@ const ALERT_LABELS: Record<string, string> = {
 // --- One-screen questionnaire (after business creation, creator only) ---
 
 export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
+  const [guidedDone, setGuidedDone] = useState(false);
   const [checks, setChecks] = useState<Record<CheckKey, boolean>>({ ...DEFAULT_CHECKS });
   const [surfacing, setSurfacing] = useState<"important_only" | "important_and_savers" | "everything">("important_only");
   const [proactiveness, setProactiveness] = useState<"conservative" | "balanced" | "detailed">("balanced");
@@ -108,6 +110,25 @@ export function AdvisorQuestionnaire({ onDone }: { onDone: () => void }) {
     cost_overrun: "Costs reaching the quote",
     low_margin: "Priced under your profit floor",
   };
+
+  if (!guidedDone) {
+    return (
+      <div>
+        <GuidedAdvisorSetup onDone={() => setGuidedDone(true)} />
+        <div className="mt-2 center">
+          <button
+            type="button"
+            className="link-btn"
+            aria-label="Skip guided setup for now"
+            onClick={() => setGuidedDone(true)}
+            style={{ minHeight: "48px" }}
+          >
+            Skip for now — set it up later in Setup → Advisor
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Card>
@@ -256,7 +277,7 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
       <Card>
         <p className="text-sm" style={{ margin: 0 }}>
           The Advisor watches the figures already in the app and asks when something looks off.
-          It never invents numbers and never changes anything on its own.
+          Suggested prices are flagged ranges for office check. It never changes anything on its own.
         </p>
         <div className="mt-2 row-wrap">
           <label className="toggle-row" style={{ cursor: isOffice ? "pointer" : "default", padding: 0 }}>
@@ -345,7 +366,7 @@ export function AdvisorPreferencesSection({ isOffice }: { isOffice: boolean }) {
             <option value="book">My price book</option>
             <option value="none">No automatic pricing — office prices everything</option>
           </select>
-          <p className="text-xs muted">When a field note doesn&apos;t state a price, the Advisor can fill it from your price book and mark the line as price-book priced for office approval. A price stated in the note always wins. Lines with no book match stay at $0 for the office to price — the Advisor never invents a price.</p>
+          <p className="text-xs muted">When a field note doesn&apos;t state a price, the Advisor can fill it from your price book and mark the line as price-book priced for office approval. A price stated in the note always wins. Lines with no book or history match may carry a flagged suggested range for your service area — estimates, not live supplier prices — for office approval.</p>
         </div>
         {isOffice && (
           <div className="mt-3">

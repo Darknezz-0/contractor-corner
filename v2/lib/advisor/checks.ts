@@ -81,6 +81,13 @@ export interface BusinessPrefs {
   proactiveness: Proactiveness;
   advisor_enabled: boolean;
   pricing_source: PricingSource;
+  /** Guided setup (Dec 29, 2026): comma-joined business type ids. */
+  business_types: string;
+  service_area: string;
+  service_zip: string;
+  /** Internal material markup %. Office only — strip before field. */
+  material_markup_percent: number;
+  guided_setup_completed_at: string | null;
 }
 
 export interface AccountPrefs {
@@ -98,6 +105,11 @@ export const DEFAULT_BUSINESS_PREFS: BusinessPrefs = {
   proactiveness: "balanced",
   advisor_enabled: true,
   pricing_source: "book",
+  business_types: "",
+  service_area: "",
+  service_zip: "",
+  material_markup_percent: 20,
+  guided_setup_completed_at: null,
 };
 
 export const DEFAULT_ACCOUNT_PREFS: AccountPrefs = {
@@ -126,7 +138,12 @@ export async function loadBusinessPrefs(sess: Sess): Promise<BusinessPrefs> {
   if (error) throw dbError("Loading Advisor settings", error);
   if (!data) return { ...DEFAULT_BUSINESS_PREFS };
   const row = data as Partial<BusinessPrefs>;
-  return { ...DEFAULT_BUSINESS_PREFS, ...row };
+  const merged = { ...DEFAULT_BUSINESS_PREFS, ...row };
+  merged.material_markup_percent = Math.max(
+    0,
+    Math.min(200, Math.round(Number(merged.material_markup_percent) || 20)),
+  );
+  return merged;
 }
 
 export async function loadAccountPrefs(sess: Sess): Promise<AccountPrefs> {

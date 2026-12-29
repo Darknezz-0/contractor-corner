@@ -42,6 +42,12 @@ export interface AdvisorProvider {
        * Return false (or throw) to skip the model and use rules only.
        */
       beforeModelCall?: () => Promise<boolean>;
+      /** Guided-setup context for suggested ranges (area/trade). */
+      businessContext?: {
+        businessTypes?: string;
+        serviceArea?: string;
+        serviceZip?: string;
+      };
     },
   ): Promise<AdvisorExtraction>;
 }
@@ -99,11 +105,11 @@ export const advisorAdapter: AdvisorProvider = {
     }
 
     const photoUrls = (options?.photoUrls ?? []).slice(0, 4);
-    const extracted = await extractLineItemsWithModel(transcript, undefined, photoUrls);
+    const extracted = await extractLineItemsWithModel(transcript, undefined, photoUrls, options?.businessContext);
     if (extracted) return extracted;
     if (photoUrls.length > 0) {
       // Photo input failed: fall back to a text-only draft, never crash.
-      const textOnly = await extractLineItemsWithModel(transcript);
+      const textOnly = await extractLineItemsWithModel(transcript, undefined, [], options?.businessContext);
       if (textOnly) {
         return {
           ...textOnly,

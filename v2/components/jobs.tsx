@@ -18,6 +18,7 @@ import { errText, money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/hel
 import type { Capture } from "@/lib/outbox";
 import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
 import { HeadingIcon } from "@/components/heading-icon";
+import { primaryNextStep } from "@/lib/next-step";
 
 export function MoneyBoard({ dash }: { dash: Dashboard }) {
   const cells: { label: string; value: number; tone?: string }[] = [
@@ -303,6 +304,18 @@ export function JobsView() {
 
   const state = stateLoad.data;
   const role: Role = state?.role ?? "office";
+  // Solo view toggle: owner is field+office; Field view hides money
+  // for jobsite focus, Office view is full access. Display only —
+  // permissions never change. Crew accounts never see the toggle.
+  const [soloView, setSoloView] = useState<"office" | "field">(() => {
+    try {
+      return localStorage.getItem("cc-solo-view") === "field" ? "field" : "office";
+    } catch {
+      return "office";
+    }
+  });
+  const viewRole: Role =
+    state?.isSolo && role === "office" ? soloView : role;
 
   const activeFilter = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
   const visible = (jobs.data?.jobs ?? []).filter((j) => activeFilter?.match(j) ?? true);
@@ -328,27 +341,94 @@ export function JobsView() {
     );
   }
 
+  const followUps = dash.data?.followUps ?? [];
+  const draftFollowUp = followUps.find((f) => f.kind === "drafts_waiting");
+  const draftJob = (jobs.data?.jobs ?? []).find((j) => j.draftCount > 0);
+  const overdueFollowUp = followUps.find(
+    (f) => f.kind === "overdue_invoice" || f.kind === "advisor_unpaid_invoice",
+  );
+  const staleFollowUp = followUps.find((f) => f.kind === "stale_lead");
+  const nextFieldJob =
+    (jobs.data?.jobs ?? []).find((j) => !j.archived && j.status === "in_progress") ??
+    (jobs.data?.jobs ?? []).find((j) => !j.archived && j.status === "scheduled") ??
+    null;
+  const nextStep = primaryNextStep({
+    role,
+    guidedSetupCompleted: state.guidedSetupCompleted,
+    draftApproval: draftJob
+      ? { count: draftJob.draftCount, jobId: draftJob.id }
+      : draftFollowUp
+        ? { count: 1, jobId: draftFollowUp.jobId }
+        : null,
+    overdueInvoice: overdueFollowUp
+      ? { jobId: overdueFollowUp.jobId, text: overdueFollowUp.text }
+      : null,
+    staleLead: staleFollowUp
+      ? { jobId: staleFollowUp.jobId, text: staleFollowUp.text }
+      : null,
+    jobCount: jobs.data?.jobs.length ?? 0,
+    nextJob: nextFieldJob
+      ? { id: nextFieldJob.id, title: nextFieldJob.title, status: nextFieldJob.status }
+      : null,
+  });
+
   return (
     <div>
       <Card>
+        <p className="text-xs muted" style={{ margin: 0, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+          Next step
+        </p>
         <div className="row-between-center">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p className="section-title" style={{ margin: 0 }}><HeadingIcon icon="calculator" />Quick estimate</p>
+            <p className="section-title" style={{ margin: "0.25rem 0 0" }}>{nextStep.label}</p>
             <p className="text-xs muted" style={{ margin: "0.25rem 0 0" }}>
-              In the field or out on a bid? Start with photos and talk — no
-              customer or job needed first. Office and field both.
+              {nextStep.detail}
             </p>
           </div>
           <PrimaryBtn
-            ariaLabel="Start a quick estimate"
-            onClick={() => router.push("/estimates")}
+            ariaLabel={nextStep.button}
+            onClick={() => router.push(nextStep.href)}
           >
-            ⚡ Start estimate
+            {nextStep.button}
           </PrimaryBtn>
         </div>
+        {nextStep.href !== "/estimates" && (
+          <div className="mt-2">
+            <GhostBtn
+              ariaLabel="Start a quick estimate"
+              onClick={() => router.push("/estimates")}
+            >
+              ⚡ Start estimate
+            </GhostBtn>
+          </div>
+        )}
       </Card>
-      {role === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} />}
-      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={role} />}
+      {state.isSolo && role === "office" && (
+        <div className="filter-row" role="group" aria-label="Solo view">
+          {(["office", "field"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={soloView === v}
+              className="filter-btn"
+              style={{ minHeight: "48px" }}
+              onClick={() => {
+                setSoloView(v);
+                try {
+                  localStorage.setItem("cc-solo-view", v);
+                } catch {
+                  // View still holds for this visit.
+                }
+              }}
+            >
+              {v === "office" ? "Office view" : "Field view"}
+            </button>
+          ))}
+          <span className="text-xs muted">Solo: you control both. Field view hides money on site.</span>
+        </div>
+      )}
+      {viewRole === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} />}
+      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={viewRole} />}
       {state && (
         <p className="mt-2 text-xs muted">
           {state.jobsThisMonth} of {state.freeJobLimit} free jobs used this month.
@@ -466,7 +546,7 @@ export function JobsView() {
                     {j.archived ? " · Archived" : ""}
                   </p>
                   <div className="mt-2 row-wrap text-sm" style={{ gap: "0.25rem 1rem" }}>
-                    {role === "office" && (
+                    {viewRole === "office" && (
                       <>
                         <span>
                           Quote <strong className="money-amt">{money(j.quoteCents)}</strong>

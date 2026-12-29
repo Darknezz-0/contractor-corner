@@ -47,7 +47,7 @@ export async function getState() {
   const client = await createServerSupabaseClient();
   // Perf: workspace, team, and job count are independent — one
   // parallel round instead of three sequential ones.
-  const [ws, memRes, jobsRes] = await Promise.all([
+  const [ws, memRes, jobsRes, prefsRes] = await Promise.all([
     getWorkspace(sess.wsId),
     admin
       .from("memberships")
@@ -55,6 +55,11 @@ export async function getState() {
       .eq("workspace_id", sess.wsId)
       .order("id", { ascending: true }),
     client.from("jobs").select("created_at").eq("workspace_id", sess.wsId),
+    admin
+      .from("advisor_business_preferences")
+      .select("guided_setup_completed_at")
+      .eq("workspace_id", sess.wsId)
+      .maybeSingle(),
   ]);
   const { data: mems, error: memErr } = memRes;
   if (memErr) throw dbError("Loading the team", memErr);
@@ -113,6 +118,13 @@ export async function getState() {
     inTrial: ws ? workspaceInTrial(ws) : false,
     trialStartedAt: ws?.trial_started_at ?? null,
     trialEndsAt: ws ? (workspaceTrialEndsAt(ws)?.toISOString() ?? null) : null,
+    guidedSetupCompleted: Boolean(
+      (prefsRes.data as { guided_setup_completed_at?: string | null } | null)
+        ?.guided_setup_completed_at,
+    ),
+    // Solo = owner is the whole business: full field+office access,
+    // no forced invite/split. Crew visibility rules unchanged.
+    isSolo: members.length <= 1,
   };
 }
 

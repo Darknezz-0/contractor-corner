@@ -19,18 +19,18 @@ export type BusinessSize = "solo" | "small_team" | "company";
 export const SIZE_OPTIONS: { value: BusinessSize; label: string; description: string }[] = [
   {
     value: "solo",
-    label: "Solo",
-    description: "Just you. Simple app, no team invites or approvals.",
+    label: "Solo — just me",
+    description: "You are field and office. Full access, approve your own work, no invites or split screens.",
   },
   {
     value: "small_team",
-    label: "Small team",
+    label: "Crew — small team",
     description:
       "You run the office, your crew works the field. They join with an invite code and see only their jobs, no money; you see everything.",
   },
   {
     value: "company",
-    label: "Company",
+    label: "Crew — company",
     description: "Bigger operation — same office and field setup, with approvals and scheduling turned on too.",
   },
 ];

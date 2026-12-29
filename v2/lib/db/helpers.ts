@@ -18,6 +18,12 @@ import { monthPrefixChicago, statusLabel, todayStrChicago } from "@/lib/money";
 import { advisorAdapter } from "@/lib/adapters/advisor";
 import { takeAdvisorUse } from "@/lib/advisor/usage";
 import { matchPriceBook, type PriceBookEntry } from "@/lib/advisor/price-match";
+import {
+  applyMarkupToSuggestedRange,
+  businessTypeLabels,
+  clampMarkupPercent,
+} from "@/lib/advisor/guided-setup";
+import { normalizedItemKey } from "@/lib/advisor/dedupe";
 import { storageAdapter } from "@/lib/adapters/storage";
 import { sanitizePhoto } from "@/lib/photo-sanitize";
 import type { Sess } from "./session";
@@ -385,20 +391,40 @@ export async function applyVoiceNoteToTarget(
     // stated in the note always wins either way.
     let pricingSource: "book" | "none" = "book";
     let advisorOff = false;
+    let markupPercent = 20;
+    let businessContext: {
+      businessTypes?: string;
+      serviceArea?: string;
+      serviceZip?: string;
+    } = {};
     try {
       const { data: prefs } = await adminDb()
         .from("advisor_business_preferences")
-        .select("advisor_enabled, pricing_source")
+        .select(
+          "advisor_enabled, pricing_source, business_types, service_area, service_zip, material_markup_percent",
+        )
         .eq("workspace_id", sess.wsId)
         .maybeSingle();
       const row = prefs as {
         advisor_enabled?: boolean;
         pricing_source?: string;
+        business_types?: string;
+        service_area?: string;
+        service_zip?: string;
+        material_markup_percent?: number;
       } | null;
       if (row?.pricing_source === "none") pricingSource = "none";
       advisorOff = row?.advisor_enabled === false;
+      markupPercent = clampMarkupPercent(row?.material_markup_percent ?? 20);
+      businessContext = {
+        businessTypes: businessTypeLabels(
+          (row?.business_types ?? "").split(",").filter(Boolean),
+        ).join(", "),
+        serviceArea: row?.service_area ?? "",
+        serviceZip: row?.service_zip ?? "",
+      };
     } catch {
-      // Defaults stand: book pricing, Advisor on.
+      // Defaults stand: book pricing, Advisor on, 20% markup.
     }
     // Latest 4 job photos ride along as image inputs (signed URLs,
     // minted server-side; the bucket stays private).
@@ -426,6 +452,7 @@ export async function applyVoiceNoteToTarget(
     photosUsed = photoUrls.length;
     const extracted = await advisorAdapter.extractLineItems(transcript, {
       photoUrls,
+      businessContext,
       beforeModelCall: async () => {
         if (advisorOff) return false;
         await takeAdvisorUse(adminDb(), sess, { inference: true });
@@ -497,7 +524,35 @@ export async function applyVoiceNoteToTarget(
     visibleInPhoto = extracted.visibleInPhoto ?? [];
     cannotVerify = extracted.cannotVerify ?? [];
     if (extracted.notice) aiNote = extracted.notice;
+    // Dedupe against existing DRAFT lines on this job/estimate: a
+    // repeat note must not stack the same item twice. Approved lines
+    // are left alone (extra quantity may be legitimate).
+    const existingDraftKeys = new Set<string>();
+    try {
+      const draftQuery = adminDb()
+        .from("line_items")
+        .select("description, kind")
+        .eq("workspace_id", sess.wsId)
+        .eq("status", "draft");
+      const { data: draftRows } = await (target.jobId != null
+        ? draftQuery.eq("job_id", target.jobId)
+        : draftQuery.eq("quick_estimate_id", target.quickEstimateId));
+      for (const r of (draftRows ?? []) as { description: string; kind: string }[]) {
+        existingDraftKeys.add(`${normalizedItemKey(r.description)}|${r.kind}`);
+      }
+    } catch {
+      // Best-effort; within-note dedupe already ran.
+    }
+    let skippedDuplicates = 0;
     for (const item of extracted.items) {
+      if (
+        existingDraftKeys.has(
+          `${normalizedItemKey(item.description)}|${item.kind}`,
+        )
+      ) {
+        skippedDuplicates++;
+        continue;
+      }
       const matched =
         item.unitPriceCents == null && bookEntries.length > 0
           ? matchPriceBook(item, bookEntries)
@@ -510,8 +565,18 @@ export async function applyVoiceNoteToTarget(
         item.unitPriceCents == null && !matched && !historyMatch &&
         pricingSource === "book" && item.suggestedLowCents && item.suggestedHighCents
           ? item : null;
-      const suggestedMid = suggested
-        ? Math.round(((suggested.suggestedLowCents! + suggested.suggestedHighCents!) / 2) / 500) * 500
+      // Internal markup folds into suggested MATERIAL cost ranges
+      // only. Stated/book/history prices are customer prices already.
+      const markedRange = suggested
+        ? applyMarkupToSuggestedRange(
+            item.kind,
+            suggested.suggestedLowCents!,
+            suggested.suggestedHighCents!,
+            markupPercent,
+          )
+        : null;
+      const suggestedMid = markedRange
+        ? Math.round(((markedRange.lowCents + markedRange.highCents) / 2) / 500) * 500
         : null;
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,
@@ -524,8 +589,8 @@ export async function applyVoiceNoteToTarget(
         unit_price_cents: item.unitPriceCents ?? matched?.unitPriceCents ?? historyMatch?.unitPriceCents ?? suggestedMid ?? 0,
         kind: item.kind,
         source: matched ? "price_book" : historyMatch ? "history" : suggested ? "suggested" : "voice_draft",
-        suggested_low_cents: suggested ? suggested.suggestedLowCents : null,
-        suggested_high_cents: suggested ? suggested.suggestedHighCents : null,
+        suggested_low_cents: markedRange ? markedRange.lowCents : null,
+        suggested_high_cents: markedRange ? markedRange.highCents : null,
         price_confidence: suggested ? suggested.priceConfidence : null,
         price_basis: suggested ? suggested.priceBasis : historyMatch ? "Priced from your past approved work — office check." : null,
         price_book_version: matched ? bookVersion : null,
@@ -533,6 +598,10 @@ export async function applyVoiceNoteToTarget(
       });
       if (itemErr) throw itemErr;
       draftsCreated++;
+    }
+    if (skippedDuplicates > 0) {
+      const dupNote = `${skippedDuplicates} duplicate line${skippedDuplicates === 1 ? "" : "s"} already on this estimate — skipped, office check quantities.`;
+      aiNote = aiNote ? `${aiNote} ${dupNote}` : dupNote;
     }
     if (draftsCreated === 0 && !aiNote) {
       aiNote =

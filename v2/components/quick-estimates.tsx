@@ -497,6 +497,8 @@ export function QuickEstimateDetail({ id }: { id: number }) {
                             ? ` · suggested ${money(i.suggestedLowCents)}–${money(i.suggestedHighCents)} (${i.priceConfidence ?? "low"} confidence) — office check`
                             : ""}
                           {i.source === "history" ? " · from your past work — office check" : ""}
+                          {i.source === "price_book" ? " · from the price book" : ""}
+                          {i.source === "voice_draft" ? " · drafted from a field note" : ""}
                           {i.priceBasis ? ` · ${i.priceBasis}` : ""}
                         </span>
                       </span>
