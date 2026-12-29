@@ -57,3 +57,17 @@ test("one primary per main screen; labels say what happens", () => {
   const detail = readFileSync("components/job-detail.tsx", "utf8");
   assert.match(detail, /aria-current=\{activeSection === s\.id/);
 });
+
+test("hierarchy: title > section > label; funnel rows; header never truncates", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.match(css, /\.page-title \{ font-size: 2rem;[^}]*font-weight: 800/);
+  assert.match(css, /\.section-title \{\n  font-size: 1\.3125rem !important;[^}]*color: var\(--accent-bright\)/);
+  assert.match(css, /\.label \{\n  font-size: 0\.8125rem;[^}]*text-transform: uppercase/);
+  assert.match(css, /\.funnel-count \{[^}]*font-size: 1\.75rem/);
+  assert.match(css, /\.funnel-row \{[^}]*justify-content: space-between/);
+  assert.match(css, /\.cc-header-title \{[^}]*white-space: normal; overflow: visible/);
+  assert.match(css, /\.cc-header-sub \{[^}]*white-space: normal; overflow: visible/);
+  const admin = readFileSync("components/admin.tsx", "utf8");
+  assert.match(admin, /funnel-label/);
+  assert.match(admin, /funnel-count/);
+});

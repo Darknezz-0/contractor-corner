@@ -156,17 +156,21 @@ export function AdminView() {
             )}
           </Card>
           <Card>
-            <p className="text-sm" style={{ margin: 0, fontWeight: 600 }}>Activation funnel (all-time, aggregate)</p>
+            <p className="section-title" style={{ margin: 0 }}>Activation funnel</p><p className="stat-note">All-time, aggregate</p>
             {!funnel && <p className="mt-1 text-sm muted">Loading funnel…</p>}
             {funnel && buildFunnel(funnel.counts).map((s) => (
-              <p key={s.key} className="mt-1 text-sm" style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-                <span>{s.label}</span>
-                <span>
-                  <strong>{s.count}</strong>
-                  {s.fromPreviousPct != null && <span className="muted"> · {s.fromPreviousPct}% of previous</span>}
-                  {s.key !== "signups" && s.fromSignupsPct != null && <span className="muted"> · {s.fromSignupsPct}% of signups</span>}
+              <div key={s.key} className="funnel-row">
+                <span className="funnel-label">{s.label}</span>
+                <span className="funnel-value">
+                  <strong className="funnel-count">{s.count}</strong>
+                  {(s.fromPreviousPct != null || (s.key !== "signups" && s.fromSignupsPct != null)) && (
+                    <span className="funnel-pct">
+                      {s.fromPreviousPct != null && <>{s.fromPreviousPct}% of previous</>}
+                      {s.key !== "signups" && s.fromSignupsPct != null && <>{s.fromPreviousPct != null ? " · " : ""}{s.fromSignupsPct}% of signups</>}
+                    </span>
+                  )}
                 </span>
-              </p>
+              </div>
             ))}
             {funnel && (
               <p className="mt-2 text-xs muted">
