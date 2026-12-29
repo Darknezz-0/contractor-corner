@@ -233,6 +233,10 @@ export async function getQuickEstimate(input: z.infer<typeof idRequest>) {
       kind: i.kind,
       source: i.source,
       status: i.status,
+      suggestedLowCents: i.suggested_low_cents ?? null,
+      suggestedHighCents: i.suggested_high_cents ?? null,
+      priceConfidence: i.price_confidence ?? null,
+      priceBasis: i.price_basis ?? null,
     })),
     totalCents: items.reduce(
       (s, i) => s + Math.round(Number(i.qty) * i.unit_price_cents),

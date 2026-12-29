@@ -25,7 +25,7 @@ export type JobStatus =
   | "cancelled";
 
 export type LineKind = "labor" | "material" | "other";
-export type LineSource = "manual" | "voice_draft" | "price_book";
+export type LineSource = "manual" | "voice_draft" | "price_book" | "history" | "suggested";
 export type LineStatus = "draft" | "approved";
 export type PhotoKind = "before" | "after" | "receipt" | "site";
 export type InvoiceStatus = "draft" | "sent" | "paid" | "overdue";
@@ -148,6 +148,10 @@ export interface LineItemRow {
   source: LineSource;
   status: LineStatus;
   price_book_version: number | null;
+  suggested_low_cents?: number | null;
+  suggested_high_cents?: number | null;
+  price_confidence?: "high" | "medium" | "low" | null;
+  price_basis?: string | null;
   created_at: string;
 }
 

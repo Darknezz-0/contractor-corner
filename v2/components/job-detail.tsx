@@ -870,7 +870,8 @@ function QuoteSection({
           <p className="section-title" style={{ fontSize: "1rem" }}>Draft items — office review</p>
           <p className="text-xs muted">
             Drafted from field notes, the price book, or added by the field crew. Lines
-            flagged “needs a price” had no price stated — set or fix the price, then
+            flagged “needs a price” had no price stated, and “suggested” ranges are
+            Advisor estimates — set or fix the price, then
             approve. Nothing here reaches a customer until the office approves it, and
             drafts never count toward job totals.
           </p>
@@ -1143,9 +1144,13 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
         {item.kind} ·{" "}
         {item.source === "price_book"
           ? "from the price book"
-          : item.source === "voice_draft"
-            ? "drafted from a field note"
-            : "added by the field crew"}
+          : item.source === "history"
+            ? "from your past approved work — office check"
+            : item.source === "suggested"
+              ? `suggested ${item.suggestedLowCents != null && item.suggestedHighCents != null ? `${money(item.suggestedLowCents)}–${money(item.suggestedHighCents)}` : "range"} (${item.priceConfidence ?? "low"} confidence) — office check${item.priceBasis ? ` · ${item.priceBasis}` : ""}`
+              : item.source === "voice_draft"
+                ? "drafted from a field note"
+                : "added by the field crew"}
         {" · "}
         {item.qty} × {role === "office" ? money(item.unitPriceCents) : "office prices it"}
         {role === "office" && item.unitPriceCents === 0 ? " · no price was stated — check this line" : ""}

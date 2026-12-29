@@ -326,8 +326,9 @@ export async function freezeDocument(
 
 /**
  * Turns a field-note transcript into draft line items via the Advisor
- * adapter. Drafts are NEVER priced by invention and NEVER sent anywhere
- * — the office approves or edits each one first. If extraction fails or
+ * adapter. Pricing order: stated price, price book, company history,
+ * then a flagged suggested range (Rob Dec 29) — never sent anywhere;
+ * the office approves or edits each line first. If extraction fails or
  * finds nothing, the note is still saved and aiNote explains.
  */
 export type EstimateTarget =
@@ -467,6 +468,31 @@ export async function applyVoiceNoteToTarget(
         bookEntries = []; // matching is best-effort; drafts still save at $0
       }
     }
+    // Company history: approved lines only, aggregated by description+kind
+    // at the median price, matched with the same conservative matcher.
+    let historyEntries: PriceBookEntry[] = [];
+    if (pricingSource === "book") {
+      try {
+        const { data: hist } = await adminDb()
+          .from("line_items")
+          .select("description, unit_price_cents, kind")
+          .eq("workspace_id", sess.wsId)
+          .eq("status", "approved")
+          .gt("unit_price_cents", 0)
+          .order("id", { ascending: false })
+          .limit(500);
+        const groups = new Map<string, { description: string; kind: "labor"|"material"|"other"; prices: number[] }>();
+        for (const h of (hist ?? []) as { description: string; unit_price_cents: number; kind: "labor"|"material"|"other" }[]) {
+          const key = `${h.kind}|${h.description.toLowerCase().replace(/\s*\(from photo[^)]*\)/i, "").trim()}`;
+          const g = groups.get(key) ?? { description: h.description, kind: h.kind, prices: [] };
+          g.prices.push(h.unit_price_cents); groups.set(key, g);
+        }
+        historyEntries = [...groups.values()].map((g) => {
+          const sorted = [...g.prices].sort((a,b)=>a-b);
+          return { description: g.description, unit: "each", kind: g.kind, unitPriceCents: sorted[Math.floor(sorted.length/2)] };
+        });
+      } catch { historyEntries = []; }
+    }
     questions = extracted.questions ?? [];
     visibleInPhoto = extracted.visibleInPhoto ?? [];
     cannotVerify = extracted.cannotVerify ?? [];
@@ -476,6 +502,17 @@ export async function applyVoiceNoteToTarget(
         item.unitPriceCents == null && bookEntries.length > 0
           ? matchPriceBook(item, bookEntries)
           : null;
+      const historyMatch =
+        item.unitPriceCents == null && !matched && historyEntries.length > 0
+          ? matchPriceBook(item, historyEntries)
+          : null;
+      const suggested =
+        item.unitPriceCents == null && !matched && !historyMatch &&
+        pricingSource === "book" && item.suggestedLowCents && item.suggestedHighCents
+          ? item : null;
+      const suggestedMid = suggested
+        ? Math.round(((suggested.suggestedLowCents! + suggested.suggestedHighCents!) / 2) / 500) * 500
+        : null;
       const { error: itemErr } = await client.from("line_items").insert({
         workspace_id: sess.wsId,
         ...parent,
@@ -484,9 +521,13 @@ export async function applyVoiceNoteToTarget(
             ? `${item.description} (from photo — unverified)`
             : item.description,
         qty: item.qty,
-        unit_price_cents: item.unitPriceCents ?? matched?.unitPriceCents ?? 0,
+        unit_price_cents: item.unitPriceCents ?? matched?.unitPriceCents ?? historyMatch?.unitPriceCents ?? suggestedMid ?? 0,
         kind: item.kind,
-        source: matched ? "price_book" : "voice_draft",
+        source: matched ? "price_book" : historyMatch ? "history" : suggested ? "suggested" : "voice_draft",
+        suggested_low_cents: suggested ? suggested.suggestedLowCents : null,
+        suggested_high_cents: suggested ? suggested.suggestedHighCents : null,
+        price_confidence: suggested ? suggested.priceConfidence : null,
+        price_basis: suggested ? suggested.priceBasis : historyMatch ? "Priced from your past approved work — office check." : null,
         price_book_version: matched ? bookVersion : null,
         status: "draft",
       });

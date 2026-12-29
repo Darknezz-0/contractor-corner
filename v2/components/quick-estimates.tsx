@@ -492,6 +492,11 @@ export function QuickEstimateDetail({ id }: { id: number }) {
                           · {i.qty} × {money(i.unitPriceCents)}
                           {i.status === "draft" ? " · draft" : " · approved"}
                           {i.unitPriceCents === 0 ? " · needs a price" : ""}
+                          {i.source === "suggested" && i.suggestedLowCents != null && i.suggestedHighCents != null
+                            ? ` · suggested ${money(i.suggestedLowCents)}–${money(i.suggestedHighCents)} (${i.priceConfidence ?? "low"} confidence) — office check`
+                            : ""}
+                          {i.source === "history" ? " · from your past work — office check" : ""}
+                          {i.priceBasis ? ` · ${i.priceBasis}` : ""}
                         </span>
                       </span>
                       <strong className="money-amt">

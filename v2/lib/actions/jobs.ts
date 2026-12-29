@@ -250,6 +250,10 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
       source: i.source,
       status: i.status,
       priceBookVersion: i.price_book_version,
+      suggestedLowCents: office ? (i.suggested_low_cents ?? null) : null,
+      suggestedHighCents: office ? (i.suggested_high_cents ?? null) : null,
+      priceConfidence: office ? (i.price_confidence ?? null) : null,
+      priceBasis: office ? (i.price_basis ?? null) : null,
     })),
     costs: ((jobCosts ?? []) as CostRow[]).map((c) => ({
       id: c.id,

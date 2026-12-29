@@ -107,8 +107,9 @@ test("quick estimate photo buttons say camera vs gallery plainly", () => {
   assert.ok(gallery);
 });
 
-test("unpriced draft lines are flagged, never filled with invented prices", () => {
+test("unpriced draft lines flagged; suggested ranges marked office check", () => {
   const qe = readFileSync("components/quick-estimates.tsx", "utf8");
   assert.match(qe, /needs a price/);
+  assert.match(qe, /suggested .*office check/);
   assert.match(qe, /office approves before anything goes to a customer/);
 });

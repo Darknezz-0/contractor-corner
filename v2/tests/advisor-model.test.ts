@@ -230,7 +230,7 @@ test("no key uses rules-only extraction and makes no fetch call", async () => {
         qty: 2.5,
         unitPriceCents: null,
         kind: "labor",
-        origin: "note",
+        origin: "note", suggestedLowCents: null, suggestedHighCents: null, priceConfidence: null, priceBasis: null,
       },
     ]);
     assert.equal(fetchCalls, 0);
@@ -259,7 +259,7 @@ test("model HTTP error, invalid output, and refusal all fall back to rules", asy
           qty: 3,
           unitPriceCents: null,
           kind: "labor",
-          origin: "note",
+          origin: "note", suggestedLowCents: null, suggestedHighCents: null, priceConfidence: null, priceBasis: null,
         },
       ]);
     } finally {
@@ -317,6 +317,23 @@ test("price guard forces invented or mismatched prices to null", async () => {
   } finally {
     restoreEnvAndFetch();
   }
+});
+
+test("suggested prices are flagged ranges, widened by confidence, stated price clears them", async () => {
+  useTestModelEnv();
+  globalThis.fetch = (async () => modelResponse({ items: [
+    { description: "Replace bathroom fan", qty: 1, unitPriceCents: null, kind: "labor", origin: "note", suggestedLowCents: 18000, suggestedHighCents: 20000, priceConfidence: "low", priceBasis: "Typical fan swap, access unknown" },
+    { description: "Faucet", qty: 1, unitPriceCents: 4500, kind: "material", origin: "note", suggestedLowCents: 3000, suggestedHighCents: 9000, priceConfidence: "low", priceBasis: "Guess" },
+  ] })) as typeof fetch;
+  try {
+    const r = await advisorAdapter.extractLineItems("Replace bathroom fan. $45 for the faucet.");
+    assert.equal(r.items[0].unitPriceCents, null);
+    assert.ok(r.items[0].suggestedLowCents! <= 11500);
+    assert.ok(r.items[0].suggestedHighCents! >= 26500);
+    assert.equal(r.items[0].priceConfidence, "low");
+    assert.equal(r.items[1].unitPriceCents, 4500);
+    assert.equal(r.items[1].suggestedLowCents, null);
+  } finally { restoreEnvAndFetch(); }
 });
 
 test("estimate feedback is parsed, persisted once, and counted once", async () => {

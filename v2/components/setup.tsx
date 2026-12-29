@@ -597,7 +597,7 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
       lines: [
         "Dictate an estimate: open the job, tap the mic in \u201CTalk it through\u201D, and walk the work out loud — what needs doing, sizes, materials, roughly how long, and any prices you know. Tap stop, check the words, then tap Draft estimate items. Drafts wait for the office to check and price; nothing reaches the customer until the office approves.",
         "Field notes: tap the mic, talk, tap stop — the note saves itself. When it syncs, draft line items are pulled out for the office to approve.",
-        "Prices are never made up. They come from what you said or your price book; anything unpriced is flagged \u201Cneeds a price\u201D for the office.",
+        "Prices come first from what you said, your price book, or your past approved work. If none of those fit, the Advisor may suggest a price range, clearly marked \u201Csuggested — office check\u201D with its basis and confidence. The office approves or edits every line before a customer sees any price.",
         "Advisor warnings (Setup \u2192 Advisor): plain heads-ups like materials that might be missing, a better way to do the job, an estimate priced below your price book, low profit, or costs climbing toward the quote. Set how much it warns you — only the important stuff, balanced, or everything — and answer alerts right where they sit.",
       ],
     },

@@ -58,6 +58,10 @@ function extractHoursOnly(transcript: string): ExtractedItems["items"] {
       unitPriceCents: null,
       kind: "labor" as const,
       origin: "note" as const,
+      suggestedLowCents: null,
+      suggestedHighCents: null,
+      priceConfidence: null,
+      priceBasis: null,
     },
   ];
 }
