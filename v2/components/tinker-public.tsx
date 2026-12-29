@@ -65,7 +65,7 @@ type BotpressApi = {
 export const PETE_NAME = "Punch List Pete";
 export const PETE_AVATAR_URL = "https://fieldndesk.com/pete-avatar.svg";
 export const PETE_DESCRIPTION =
-  "I'm Punch List Pete with FieldNDesk — ask me about pricing, features, or getting started.";
+  "Howdy, I'm Punch List Pete with FieldNDesk — let's rope in those tasks.";
 
 export function TinkerPublic() {
   const pathname = usePathname();
