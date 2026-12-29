@@ -102,3 +102,20 @@ test("resend webhook signature verifies and rejects tampering", () => {
     false,
   );
 });
+
+test("resend webhook: unconfigured answers 200 validation-only, configured enforces signature", () => {
+  const route = read("app/api/webhooks/resend/route.ts");
+  // No 503 chicken-and-egg: Resend must get 2xx to create the webhook
+  // that issues the secret in the first place.
+  assert.ok(!route.includes("webhook_not_configured"));
+  assert.ok(!route.includes("503"));
+  const unconfigured = route.slice(route.indexOf("if (!secret)"), route.indexOf("const body"));
+  assert.ok(unconfigured.includes("configured: false"));
+  // Validation only: body unread, nothing processed or logged pre-secret.
+  assert.ok(!unconfigured.includes("req.text"));
+  assert.ok(!unconfigured.includes("logSystemEvent"));
+  assert.ok(!unconfigured.includes("JSON.parse"));
+  // Once the secret exists, signature verification still gates logging.
+  assert.ok(route.indexOf("verifyResendSignature") < route.indexOf("logSystemEvent({"));
+  assert.ok(route.includes('{ error: "bad_signature" }, { status: 401 }'));
+});
