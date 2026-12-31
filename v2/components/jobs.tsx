@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getDashboard } from "@/lib/actions/dashboard";
 import { listJobs, saveJob } from "@/lib/actions/jobs";
-import { listCustomers } from "@/lib/actions/customers";
+import { listCustomers, saveCustomer } from "@/lib/actions/customers";
 import { getState, updateFeatures } from "@/lib/actions/state";
 import { gettingStartedStepKeys, withTeamEnabled, type ChecklistStepKey } from "@/lib/features";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
@@ -166,10 +166,10 @@ function GettingStarted({
     },
     customer: {
       label: "Add your first customer",
-      hint: "Every job belongs to a customer.",
+      hint: "Add them right in the New job form — name is all you need.",
       done: customerCount > 0,
-      action: "Add customer",
-      go: () => onGoTab("/customers"),
+      action: "New job",
+      go: onNewJob,
     },
     job: {
       label: "Create your first job",
@@ -291,8 +291,8 @@ export function JobsView() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const customer = Number(params.get("customer"));
-    if (params.get("new") === "1" && Number.isInteger(customer) && customer > 0) {
-      setPresetCustomerId(customer);
+    if (params.get("new") === "1") {
+      if (Number.isInteger(customer) && customer > 0) setPresetCustomerId(customer);
       setShowForm(true);
     }
   }, []);
@@ -446,7 +446,11 @@ export function JobsView() {
 
       <div className="page-head">
         <h2 className="page-title"><HeadingIcon icon="briefcase" />Jobs</h2>
-        <GhostBtn onClick={() => setShowForm((s) => !s)}>{showForm ? "Close new job form" : "+ New job"}</GhostBtn>
+        {showForm ? (
+          <GhostBtn onClick={() => setShowForm(false)}>Close new job form</GhostBtn>
+        ) : (
+          <PrimaryBtn onClick={() => setShowForm(true)}>+ New job</PrimaryBtn>
+        )}
       </div>
       <p className="page-subtitle">Every job from lead to paid. Open a job, edit its details, or jump straight to the estimate — your call.</p>
 
@@ -518,9 +522,16 @@ export function JobsView() {
           </p>
           <p className="mt-1 text-sm muted">
             {(jobs.data?.jobs.length ?? 0) === 0
-              ? "Tap “+ New job” to start the first one — a lead is just a name, a job, and an address."
+              ? showForm
+                ? "Fill in the New job form above — customer name and job title are all you need to start."
+                : "Start the first one — a lead is just a name, a job, and an address."
               : "Nothing matches this filter. Try another status."}
           </p>
+          {!showForm && (
+            <div className="mt-3">
+              <PrimaryBtn onClick={() => setShowForm(true)}>+ New job</PrimaryBtn>
+            </div>
+          )}
         </Card>
       ) : (
         <ul className="list">
@@ -628,31 +639,68 @@ function JobForm({
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
   const [scheduledDate, setScheduledDate] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newAddress, setNewAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const list = customers.data?.customers ?? [];
   const picked = list.find((c) => `id:${c.id}` === customerPick);
   const noCustomers = list.length === 0 && queuedCustomers.length === 0 && !customers.loading;
+  // Inline customer creation (Rob, Dec 31): creating a job must never
+  // dead-end because no customer exists yet. "new" in the picker, or
+  // having no customers at all, shows name/phone/address fields right
+  // here and creates customer + job in one flow.
+  const creatingNew = customerPick === "new" || noCustomers;
 
   const submit = async () => {
     setError(null);
-    if (!customerPick) {
-      setError("Pick the customer this job is for.");
+    if (!creatingNew && !customerPick) {
+      setError("Pick the customer this job is for, or choose New customer.");
+      return;
+    }
+    if (creatingNew && !newName.trim()) {
+      setError("Add the customer's name — that's all we need to start.");
       return;
     }
     if (!title.trim()) {
-      setError("Give the job a short title, like “Bathroom fan install”.");
+      setError("Give the job a short title, like \u201cBathroom fan install\u201d.");
       return;
     }
     const payload = {
       title: title.trim(),
       description: description.trim(),
-      address: address.trim(),
+      address: address.trim() || (creatingNew ? newAddress.trim() : ""),
       scheduledDate: scheduledDate || null,
     };
+    const offline = typeof navigator !== "undefined" && !navigator.onLine;
+    if (creatingNew && offline) {
+      // Queue customer first, then the job behind them by client ref —
+      // the sync path already resolves customerClientRef in order.
+      setBusy(true);
+      try {
+        const custRef = newClientId();
+        await capture("customer", {
+          clientRef: custRef,
+          name: newName.trim(),
+          phone: newPhone.trim(),
+          email: "",
+          address: newAddress.trim(),
+          notes: "",
+        });
+        await capture("job", {
+          clientRef: newClientId(),
+          customerClientRef: custRef,
+          ...payload,
+        });
+        onQueued();
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (customerPick.startsWith("ref:")) {
-      // Customer isn't on the server yet — queue the job behind them.
       setBusy(true);
       await capture("job", {
         clientRef: newClientId(),
@@ -663,7 +711,7 @@ function JobForm({
       onQueued();
       return;
     }
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (!creatingNew && offline) {
       setBusy(true);
       await capture("job", {
         clientRef: newClientId(),
@@ -676,16 +724,39 @@ function JobForm({
     }
     setBusy(true);
     try {
+      let customerId = creatingNew ? null : Number(customerPick.replace("id:", ""));
+      if (creatingNew) {
+        const c = await saveCustomer({
+          id: null,
+          name: newName.trim(),
+          phone: newPhone.trim(),
+          email: "",
+          address: newAddress.trim(),
+          notes: "",
+        });
+        if (!c.ok) {
+          setError(c.error);
+          return;
+        }
+        customerId = c.id;
+        // Remember the created customer so a retry (e.g. free-limit
+        // refusal on the job) never creates a duplicate.
+        setCustomerPick(`id:${c.id}`);
+      }
       const r = await saveJob({
         id: null,
-        customerId: Number(customerPick.replace("id:", "")),
+        customerId: customerId as number,
         title: payload.title,
         description: payload.description,
         address: payload.address,
         scheduledDate: payload.scheduledDate,
       });
       if (!r.ok || r.id == null) {
-        setError(r.error ?? "Couldn't save this job. Please try again.");
+        setError(
+          creatingNew
+            ? `${r.error ?? "Couldn't save this job. Please try again."} Your customer was saved — tap Save job to try the job again.`
+            : (r.error ?? "Couldn't save this job. Please try again."),
+        );
         return;
       }
       onSaved(r.id);
@@ -699,12 +770,6 @@ function JobForm({
   return (
     <Card>
       <h3 className="section-title">New job</h3>
-      {noCustomers ? (
-        <p className="mt-2 text-sm muted">
-          Add a customer first (Customers tab) — every job belongs to a customer. No signal?
-          Customers can be added offline from the Customers tab too.
-        </p>
-      ) : (
         <form
           className="mt-2 form-stack"
           onSubmit={(e) => {
@@ -712,31 +777,85 @@ function JobForm({
             void submit();
           }}
         >
-          <div>
-            <label className="label" htmlFor="job-customer">Customer</label>
-            <select
-              id="job-customer"
-              className="input"
-              value={customerPick}
-              onChange={(e) => {
-                setCustomerPick(e.target.value);
-                const c = list.find((x) => `id:${x.id}` === e.target.value);
-                if (c && !address) setAddress(c.address);
-              }}
-            >
-              <option value="">Choose a customer…</option>
-              {list.map((c) => (
-                <option key={c.id} value={`id:${c.id}`}>
-                  {c.name}
-                </option>
-              ))}
-              {queuedCustomers.map((c) => (
-                <option key={c.clientId} value={`ref:${String(c.payload.clientRef ?? c.clientId)}`}>
-                  {String(c.payload.name ?? "Customer")} (on this phone, not synced yet)
-                </option>
-              ))}
-            </select>
-          </div>
+          {customers.loading ? (
+            <p className="text-sm muted">Loading customers…</p>
+          ) : noCustomers ? (
+            <p className="text-sm muted" style={{ margin: 0 }}>
+              First job? Add the customer right here — name is all you need. Phone and
+              address can wait.
+            </p>
+          ) : (
+            <div>
+              <label className="label" htmlFor="job-customer">Customer</label>
+              <select
+                id="job-customer"
+                className="input"
+                value={customerPick}
+                onChange={(e) => {
+                  setCustomerPick(e.target.value);
+                  const c = list.find((x) => `id:${x.id}` === e.target.value);
+                  if (c && !address) setAddress(c.address);
+                }}
+              >
+                <option value="">Choose a customer…</option>
+                <option value="new">+ New customer</option>
+                {list.map((c) => (
+                  <option key={c.id} value={`id:${c.id}`}>
+                    {c.name}
+                  </option>
+                ))}
+                {queuedCustomers.map((c) => (
+                  <option key={c.clientId} value={`ref:${String(c.payload.clientRef ?? c.clientId)}`}>
+                    {String(c.payload.name ?? "Customer")} (on this phone, not synced yet)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {creatingNew && !customers.loading && (
+            <>
+              <div>
+                <label className="label" htmlFor="job-new-customer-name">Customer name</label>
+                <input
+                  id="job-new-customer-name"
+                  className="input"
+                  maxLength={120}
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Who is this job for?"
+                  autoComplete="name"
+                />
+              </div>
+              <div className="grid-2">
+                <div>
+                  <label className="label" htmlFor="job-new-customer-phone">Customer phone (optional)</label>
+                  <input
+                    id="job-new-customer-phone"
+                    className="input"
+                    maxLength={40}
+                    type="tel"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="Phone number"
+                    autoComplete="tel"
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="job-new-customer-address">Customer address (optional)</label>
+                  <input
+                    id="job-new-customer-address"
+                    className="input"
+                    maxLength={300}
+                    value={newAddress}
+                    onChange={(e) => setNewAddress(e.target.value)}
+                    placeholder="Street address"
+                    autoComplete="street-address"
+                  />
+                </div>
+              </div>
+            </>
+          )}
           <div>
             <label className="label" htmlFor="job-title">Job title</label>
             <input
@@ -786,15 +905,14 @@ function JobForm({
             )}
           </div>
           <ErrBox error={error} />
-          <PrimaryBtn submit ariaLabel="Save new job" disabled={busy}>
-            {busy ? "Saving…" : "Save job"}
+          <PrimaryBtn submit ariaLabel={creatingNew ? "Create customer and job" : "Save new job"} disabled={busy}>
+            {busy ? "Saving\u2026" : creatingNew ? "Create customer + job" : "Save job"}
           </PrimaryBtn>
           <p className="text-xs muted">
             No signal? Save anyway — the job stays on this phone and syncs when you&apos;re back
             in range.
           </p>
         </form>
-      )}
     </Card>
   );
 }

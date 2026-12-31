@@ -88,9 +88,14 @@ export function QuickEstimatesView() {
             No open quick estimates
           </p>
           <p className="mt-1 text-sm muted">
-            Tap “+ New quick estimate” and start with a photo or just talk through
-            the work. Add the customer later, when they say yes.
+            Start with a photo or just talk through the work. Add the customer
+            later, when they say yes.
           </p>
+          <div className="mt-3">
+            <PrimaryBtn onClick={() => void start()} disabled={busy}>
+              {busy ? "Starting…" : "+ New quick estimate"}
+            </PrimaryBtn>
+          </div>
         </Card>
       ) : (
         <ul className="list">

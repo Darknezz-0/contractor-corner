@@ -36,6 +36,10 @@ export function PricesView() {
     }));
 
   const save = async () => {
+    if (!editorRows.some((r) => r.description.trim())) {
+      setError("Add at least one price first — tap + Add your first price.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -128,9 +132,15 @@ export function PricesView() {
               ))}
             </ul>
             <div className="mt-3 row-wrap">
-              <GhostBtn onClick={() => setRows([...editorRows, { description: "", unit: "each", price: "", kind: "labor" }])}>
-                + Add row
-              </GhostBtn>
+              {editorRows.length === 0 ? (
+                <PrimaryBtn onClick={() => setRows([{ description: "", unit: "each", price: "", kind: "labor" }])}>
+                  + Add your first price
+                </PrimaryBtn>
+              ) : (
+                <GhostBtn onClick={() => setRows([...editorRows, { description: "", unit: "each", price: "", kind: "labor" }])}>
+                  + Add row
+                </GhostBtn>
+              )}
             </div>
             <div className="mt-3">
               <label className="label" htmlFor="pb-name">Version name (optional)</label>

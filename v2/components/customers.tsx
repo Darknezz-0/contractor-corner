@@ -116,7 +116,12 @@ export function CustomersView() {
           <p className="font-display" style={{ fontSize: "1.25rem", fontWeight: 600, textTransform: "uppercase", margin: 0 }}>
             No customers yet
           </p>
-          <p className="mt-1 text-sm muted">Add your first customer, then you can open jobs for them.</p>
+          <p className="mt-1 text-sm muted">Add your first customer here, or add them right in the New job form.</p>
+          {!showForm && (
+            <div className="mt-3">
+              <PrimaryBtn onClick={() => { setError(null); setNotice(null); setEditing(null); setShowForm(true); }}>+ New customer</PrimaryBtn>
+            </div>
+          )}
         </Card>
       ) : (
         <ul className="list">
