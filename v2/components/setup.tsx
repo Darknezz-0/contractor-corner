@@ -264,7 +264,7 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
                     <span className="section-title" style={{ display: "block" }}>{sec.title}</span>
                     <span className="text-sm muted" style={{ display: "block", marginTop: "0.125rem" }}>
                       {sec.id === "team" && state && !state.features.team
-                        ? "You're set up Solo — turn on team invites here if you hire help."
+                        ? "You're set up Just me — turn on team invites here if you hire help."
                         : sec.desc}
                     </span>
                   </span>
@@ -350,11 +350,11 @@ export function SetupView({ section }: { section?: SetupSectionId }) {
 
       {section === "team" && !state.features.team && (
         <Card>
-          <p className="section-title" style={{ fontSize: "1rem" }}>You&apos;re set up Solo</p>
+          <p className="section-title" style={{ fontSize: "1rem" }}>You&apos;re set up Just me</p>
           <p className="mt-1 text-sm muted">
             Team invites are off, so there&apos;s no invite code to give anyone yet —
-            that&apos;s normal for Solo, and nothing is broken. Hiring help? One tap
-            switches you to Small team: your invite code appears right here, helpers
+            that&apos;s normal for Just me, and nothing is broken. Hiring help? One tap
+            switches you to Me + crew: your invite code appears right here, helpers
             join as Field and see only their jobs (never the money), and estimate
             items they add wait for your approval. It doesn&apos;t change the price,
             your jobs and settings stay as they are, and you can switch back anytime
@@ -589,7 +589,7 @@ function HelpSection({ isOffice, businessName, accountEmail }: { isOffice: boole
       title: "Getting started",
       lines: [
         "Office or field? The office sets up the business, handles quotes, invoices, payments and the price book, and sees the money. Field accounts keep it simple on site — their jobs, photos, notes and costs — and never see money.",
-        "Setting up: the owner creates the business (that account is office automatically), picks the business size and trade, and gets an invite code. Teammates create their own account, choose \u201CI'm joining my crew\u201D, and enter the code — they start as field. The office can promote anyone in Setup \u2192 Team.",
+        "Setting up: the owner creates the business (that account is office automatically), picks who uses the app and their trade, and gets an invite code. Teammates create their own account, choose \u201CI'm joining my crew\u201D, and enter the code — they start as field. The office can promote anyone in Setup \u2192 Team.",
         "Your first job: Jobs \u2192 New job, add the customer, then talk the estimate through (next section). Everyone signed into the business sees the same jobs on their own phone.",
       ],
     },
@@ -717,7 +717,7 @@ function FeaturesSection({
         tap Save.
       </p>
       <div className="mt-3">
-        <span className="label">Business size</span>
+        <span className="label">Who uses the app?</span>
         {SIZE_OPTIONS.map((opt) => (
           <label
             key={opt.value}

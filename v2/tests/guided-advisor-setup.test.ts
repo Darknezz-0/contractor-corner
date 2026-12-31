@@ -162,9 +162,9 @@ test("solo preset: no team, no approvals, full access labels", () => {
   const crew = features.presetForSize("small_team");
   assert.equal(crew.team, true);
   assert.equal(crew.approvals, true);
-  assert.match(features.SIZE_OPTIONS[0].label, /Solo/);
-  assert.match(features.SIZE_OPTIONS[0].description, /field and office/);
-  assert.match(features.SIZE_OPTIONS[1].label, /Crew/);
+  assert.match(features.SIZE_OPTIONS[0].label, /Just me/);
+  assert.match(features.SIZE_OPTIONS[0].description, /one simple flow/i);
+  assert.match(features.SIZE_OPTIONS[1].label, /Me \+ crew/);
 });
 
 test("next step priority: approvals > overdue > setup > lead > estimate", () => {

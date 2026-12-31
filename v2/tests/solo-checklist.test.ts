@@ -7,22 +7,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  gettingStartedStepKeys,
-  presetForSize,
-  withTeamEnabled,
-} from "../lib/features";
+import { presetForSize, withTeamEnabled } from "../lib/features";
+import { gettingStartedKeys } from "../lib/solo-flow";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
-test("solo checklist replaces teammate with first job", () => {
-  assert.deepEqual(gettingStartedStepKeys(false), ["name", "customer", "job"]);
-  assert.ok(!gettingStartedStepKeys(false).includes("teammate"));
-});
-
-test("team checklist keeps the teammate step", () => {
-  assert.deepEqual(gettingStartedStepKeys(true), ["name", "teammate", "customer"]);
+test("one checklist: five steps solo, invite added for team", () => {
+  assert.deepEqual(gettingStartedKeys(false), [
+    "business",
+    "prices",
+    "estimate",
+    "send",
+    "invoice",
+  ]);
+  assert.ok(!gettingStartedKeys(false).includes("teammate"));
+  assert.deepEqual(gettingStartedKeys(true), [
+    "business",
+    "teammate",
+    "prices",
+    "estimate",
+    "send",
+    "invoice",
+  ]);
 });
 
 test("one-tap team switch turns on team + approvals, keeps other toggles", () => {
@@ -38,7 +45,7 @@ test("one-tap team switch turns on team + approvals, keeps other toggles", () =>
 
 test("checklist keys off the team feature and offers the one-tap switch", () => {
   const jobs = read("components/jobs.tsx");
-  assert.ok(jobs.includes("gettingStartedStepKeys(teamEnabled)"));
+  assert.ok(jobs.includes("gettingStartedKeys(teamEnabled)"));
   assert.ok(jobs.includes("state?.features.team"));
   assert.ok(jobs.includes("withTeamEnabled(state.features)"));
   assert.ok(jobs.includes('businessSize: "small_team"'));
@@ -59,6 +66,6 @@ test("Setup Team is always listed and solo gets the one-tap card", () => {
 test("onboarding next steps branch on Solo (no invite-crew step)", () => {
   const onb = read("components/onboarding.tsx");
   assert.ok(onb.includes('const solo = businessSize === "solo"'));
-  assert.ok(onb.includes("1. Add your first customer"));
+  assert.ok(onb.includes("1. Start your first estimate"));
   assert.ok(onb.includes("Setup → Team &amp; invite code turns team invites on"));
 });

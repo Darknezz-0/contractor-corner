@@ -5,6 +5,8 @@
 
 export interface NextStepInput {
   role: "office" | "field";
+  /** Solo unified flow: no office/field words, no approve-own step. */
+  solo?: boolean;
   guidedSetupCompleted: boolean;
   /** Draft lines waiting for office approval, with a job to open. */
   draftApproval: { count: number; jobId: number | null } | null;
@@ -25,9 +27,11 @@ export interface NextStep {
 export function primaryNextStep(input: NextStepInput): NextStep {
   if (input.role === "office" && input.draftApproval && input.draftApproval.count > 0) {
     return {
-      label: "Review approvals",
-      detail: `${input.draftApproval.count} draft line${input.draftApproval.count === 1 ? "" : "s"} waiting for your approval before any customer sees a price.`,
-      button: "Review now",
+      label: input.solo ? "Check these prices" : "Review approvals",
+      detail: input.solo
+        ? `${input.draftApproval.count} draft line${input.draftApproval.count === 1 ? "" : "s"} to check before the customer sees a price.`
+        : `${input.draftApproval.count} draft line${input.draftApproval.count === 1 ? "" : "s"} waiting for your approval before any customer sees a price.`,
+      button: input.solo ? "Check prices" : "Review now",
       href: input.draftApproval.jobId
         ? `/jobs/${input.draftApproval.jobId}?section=estimate`
         : "/jobs",
@@ -67,7 +71,9 @@ export function primaryNextStep(input: NextStepInput): NextStep {
   }
   return {
     label: input.jobCount === 0 ? "Start your first estimate" : "Start an estimate",
-    detail: "Photos and talk first — no customer or job needed. Office approves prices before they go out.",
+    detail: input.solo
+      ? "Photos and talk first — no customer or job needed. You check the prices before they go out."
+      : "Photos and talk first — no customer or job needed. Office approves prices before they go out.",
     button: "⚡ Start estimate",
     href: "/estimates",
   };

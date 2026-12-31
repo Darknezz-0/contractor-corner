@@ -28,6 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       accountName={state?.accountName ?? session.accountName}
       role={state?.role ?? session.role ?? "office"}
       features={state?.features}
+      isSolo={state?.isSolo}
       isPlatformAdmin={platformAdmin}
       trial={
         state

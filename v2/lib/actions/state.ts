@@ -24,6 +24,7 @@ import {
   type BusinessSize,
 } from "@/lib/features";
 import { currentMonthPrefix, dbError } from "@/lib/db/helpers";
+import { appLayout } from "@/lib/solo-flow";
 import { monthPrefixChicago } from "@/lib/money";
 import { advisorHumanLabel } from "@/lib/adapters/advisor";
 import { PAYMENTS_HUMAN_LABEL } from "@/lib/adapters/payments";
@@ -122,9 +123,15 @@ export async function getState() {
       (prefsRes.data as { guided_setup_completed_at?: string | null } | null)
         ?.guided_setup_completed_at,
     ),
-    // Solo = owner is the whole business: full field+office access,
-    // no forced invite/split. Crew visibility rules unchanged.
-    isSolo: members.length <= 1,
+    // Solo unified layout (Rob, Dec 31, 2026): "Just me" owners get
+    // their own flow, not an Office/Field toggle. Adding a teammate
+    // transforms to the team layout automatically. Crew visibility
+    // rules unchanged.
+    isSolo:
+      appLayout({
+        businessSize: isBusinessSize(ws?.business_size) ? ws.business_size : null,
+        memberCount: members.length,
+      }) === "solo",
   };
 }
 

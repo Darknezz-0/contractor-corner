@@ -35,7 +35,7 @@ import {
 import { HeadingIcon } from "@/components/heading-icon";
 import type { FrozenDoc, JobDetailData, JobStatus, LineItem, Role } from "@/lib/types";
 
-function nextStepHint(d: JobDetailData, role: Role): string {
+function nextStepHint(d: JobDetailData, role: Role, solo?: boolean): string {
   const j = d.job;
   if (j.archived) return "This job is archived — it's out of the working lists, but every record is kept.";
   switch (j.status) {
@@ -47,19 +47,27 @@ function nextStepHint(d: JobDetailData, role: Role): string {
         ? "Build the estimate below — add the work and the prices."
         : "Estimate's ready. Move it to Quoted, or issue the estimate to freeze the copy you send.";
     case "quoted":
-      return "When the customer says yes, schedule it and pick the day.";
+      return solo
+        ? "Estimate sent. When the customer says yes, mark it Won and pick the day."
+        : "When the customer says yes, schedule it and pick the day.";
     case "scheduled":
-      return role === "field"
+      return solo
+        ? "Won. On site? Start the job, then add photos, notes and costs as you go."
+        : role === "field"
         ? "On site? Start the job, then add photos, notes and costs as you go."
         : "The crew starts from the button below when they're on site.";
     case "in_progress":
       return "Add photos, field notes and costs as the work happens. Mark it done when it's finished.";
     case "done":
-      return role === "office"
+      return solo
+        ? "Work's done — create the invoice below from the estimate."
+        : role === "office"
         ? "Work's done — create the invoice below from the estimate."
         : "Work's done. The office sends the invoice from here.";
     case "invoiced":
-      return role === "office"
+      return solo
+        ? "Invoice sent. When the money lands, record the payment below."
+        : role === "office"
         ? "When the money lands, record the payment below."
         : "Invoice is out. The office records the payment when it lands.";
     case "paid":
@@ -153,10 +161,13 @@ export function JobDetail({
   jobId,
   role,
   memberName,
+  solo,
 }: {
   jobId: number;
   role: Role;
   memberName: string;
+  /** Solo unified flow: one scroll, no assign/invite/approve-own. */
+  solo?: boolean;
 }) {
   const router = useRouter();
   const { capture } = useOutbox();
@@ -265,7 +276,19 @@ export function JobDetail({
   // Sticky one-row chip rail under the header (Rob, Dec 28, 2026):
   // swipe the rail sideways, tap a chip, land on that section with
   // it opened. Short labels so the rail stays one row on a phone.
-  const jumpSections: { id: string; label: string }[] = [
+  const jumpSections: { id: string; label: string }[] = solo
+    ? [
+        { id: "overview", label: "Next step" },
+        { id: "estimate", label: "Estimate" },
+        { id: "photos", label: "Photos & notes" },
+        { id: "invoices", label: "Invoice" },
+        { id: "details", label: "Customer" },
+        { id: "history", label: "History" },
+        { id: "costs", label: "Costs" },
+        ...(d.features.customerTexts ? [{ id: "texts", label: "Texts" }] : []),
+        { id: "manage", label: "Manage" },
+      ]
+    : [
     { id: "overview", label: "Overview" },
     { id: "estimate", label: "Estimate" },
     { id: "photos", label: "Photos" },
@@ -280,7 +303,7 @@ export function JobDetail({
       : []),
     { id: "history", label: "History" },
     ...(role === "office" ? [{ id: "manage", label: "Manage" }] : []),
-  ];
+      ];
   const jumpTo = (id: string) => {
     setSectionOpen(id, true);
     setActiveSection(id);
@@ -337,8 +360,8 @@ export function JobDetail({
           estimate/dictate buttons up here. The jump nav above reaches
           either section in one tap. */}
       <Card className="card-accent-border">
-        <p className="section-title" style={{ fontSize: "1rem" }}>Job status — {STATUS_LABEL[j.status]}</p>
-        <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role)}</p>
+        <p className="section-title" style={{ fontSize: "1rem" }}>{solo ? "Next step" : "Job status"} — {STATUS_LABEL[j.status]}</p>
+        <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role, solo)}</p>
         {!j.archived && j.allowedNext.length > 0 && (
           <div className="mt-3 row-wrap">
             {j.allowedNext.map((next) => (
@@ -361,8 +384,13 @@ export function JobDetail({
 
       {role === "office" && <JobValueCard data={d} role={role} />}
 
+      {/* Solo order (Rob, Dec 31, 2026): Estimate → Photos & notes →
+          Invoice & payment → Customer → History, extras after.
+          Team order unchanged (order only set for solo). */}
+      <div style={{ display: "flex", flexDirection: "column" }}>
       <JobSection
         id="estimate"
+        order={solo ? 1 : undefined}
         title="Estimate"
         summary={
           role === "office"
@@ -376,6 +404,7 @@ export function JobDetail({
           jobId={jobId}
           data={d}
           role={role}
+          solo={solo}
           memberName={memberName}
           capture={capture}
           onChange={() => void detail.reload()}
@@ -383,24 +412,35 @@ export function JobDetail({
       </JobSection>
       <JobSection
         id="photos"
-        title="Photos"
-        summary={count(d.photos.length, "photo", "photos")}
+        order={solo ? 2 : undefined}
+        title={solo ? "Photos & notes" : "Photos"}
+        summary={
+          solo
+            ? `${count(d.photos.length, "photo", "photos")} · ${count(d.voiceNotes.length, "note", "notes")}`
+            : count(d.photos.length, "photo", "photos")
+        }
         open={isOpen("photos", true)}
         onToggle={(open) => setSectionOpen("photos", open)}
       >
         <PhotosSection jobId={jobId} data={d} role={role} capture={capture} onChange={() => void detail.reload()} />
+        {solo && (
+          <VoiceSection jobId={jobId} data={d} memberName={memberName} capture={capture} onChange={() => void detail.reload()} />
+        )}
       </JobSection>
-      <JobSection
-        id="notes"
-        title="Field notes"
-        summary={count(d.voiceNotes.length, "note", "notes")}
-        open={isOpen("notes", true)}
-        onToggle={(open) => setSectionOpen("notes", open)}
-      >
-        <VoiceSection jobId={jobId} data={d} memberName={memberName} capture={capture} onChange={() => void detail.reload()} />
-      </JobSection>
+      {!solo && (
+        <JobSection
+          id="notes"
+          title="Field notes"
+          summary={count(d.voiceNotes.length, "note", "notes")}
+          open={isOpen("notes", true)}
+          onToggle={(open) => setSectionOpen("notes", open)}
+        >
+          <VoiceSection jobId={jobId} data={d} memberName={memberName} capture={capture} onChange={() => void detail.reload()} />
+        </JobSection>
+      )}
       <JobSection
         id="costs"
+        order={solo ? 6 : undefined}
         title="Costs"
         summary={
           role === "office"
@@ -415,7 +455,8 @@ export function JobDetail({
       {role === "office" && (
         <JobSection
           id="invoices"
-          title="Invoices & payments"
+        order={solo ? 3 : undefined}
+          title={solo ? "Invoice & payment" : "Invoices & payments"}
           summary={count(d.invoices.length, "invoice", "invoices")}
           open={isOpen(
             "invoices",
@@ -423,12 +464,13 @@ export function JobDetail({
           )}
           onToggle={(open) => setSectionOpen("invoices", open)}
         >
-          <InvoiceSection jobId={jobId} data={d} onChange={() => void detail.reload()} />
+          <InvoiceSection jobId={jobId} data={d} solo={solo} onChange={() => void detail.reload()} />
         </JobSection>
       )}
       {role === "office" && d.features.customerTexts && (
         <JobSection
           id="texts"
+        order={solo ? 7 : undefined}
           title="Text the customer"
           summary={count(d.updates.length, "draft", "drafts")}
           open={isOpen("texts", false)}
@@ -440,8 +482,9 @@ export function JobDetail({
       {role === "office" && (
         <JobSection
           id="details"
-          title="Job details & schedule"
-          summary={j.scheduledDate ? `Scheduled ${j.scheduledDate}` : undefined}
+        order={solo ? 4 : undefined}
+          title={solo ? "Customer" : "Job details & schedule"}
+          summary={solo ? j.customerName : j.scheduledDate ? `Scheduled ${j.scheduledDate}` : undefined}
           open={isOpen("details", false)}
           onToggle={(open) => setSectionOpen("details", open)}
         >
@@ -450,6 +493,7 @@ export function JobDetail({
       )}
       <JobSection
         id="history"
+        order={solo ? 5 : undefined}
         title="History — what happened on this job"
         summary={count(d.events.length, "event", "events")}
         open={isOpen("history", false)}
@@ -460,6 +504,7 @@ export function JobDetail({
       {role === "office" && (
         <JobSection
           id="manage"
+        order={solo ? 8 : undefined}
           title="Job actions"
           summary="Duplicate · archive · delete"
           open={isOpen("manage", false)}
@@ -476,6 +521,7 @@ export function JobDetail({
           <JobSettingsSection jobId={jobId} data={d} onDeleted={onBack} onChange={() => void detail.reload()} />
         </JobSection>
       )}
+      </div>
     </div>
   );
 }
@@ -494,6 +540,7 @@ function JobSection({
   open,
   onToggle,
   hideInnerTitle,
+  order,
   children,
 }: {
   id: string;
@@ -502,10 +549,11 @@ function JobSection({
   open: boolean;
   onToggle: (open: boolean) => void;
   hideInnerTitle?: boolean;
+  order?: number;
   children: React.ReactNode;
 }) {
   return (
-    <div id={`jobsec-${id}`} className="jobsec">
+    <div id={`jobsec-${id}`} className="jobsec" style={order != null ? { order } : undefined}>
       <button
         type="button"
         className="jobsec-head"
@@ -620,6 +668,7 @@ function QuoteSection({
   jobId,
   data,
   role,
+  solo,
   memberName,
   capture,
   onChange,
@@ -627,6 +676,7 @@ function QuoteSection({
   jobId: number;
   data: JobDetailData;
   role: Role;
+  solo?: boolean;
   memberName: string;
   capture: CaptureFn;
   onChange: () => void;
@@ -675,7 +725,9 @@ function QuoteSection({
         setCannotVerify(r.cannotVerify ?? []);
         setNotice(
           r.aiNote ??
-            `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — office checks and prices them below. Photo lines are marked unverified.`,
+            solo
+              ? `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — check these prices below before sending. Photo lines are marked unverified.`
+              : `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — office checks and prices them below. Photo lines are marked unverified.`,
         );
       } else {
         await capture("voice_note", { jobId, transcript, memberName });
@@ -752,6 +804,28 @@ function QuoteSection({
     }
   };
 
+  // Solo Review & send: freeze the customer copy and draft the
+  // customer text in one tap (no approve-own step, no second hunt
+  // through sections). Draft lines must be checked first.
+  const reviewAndSend = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await issueEstimate({ jobId });
+      if (!data.updates.some((u) => u.kind === "estimate")) {
+        await draftClientUpdate({ jobId, kind: "estimate", message: "" });
+      }
+      onChange();
+      setNotice(
+        `${r.number} ready at ${money(r.totalCents)} — copy frozen and your customer text is drafted in Texts below to copy or open in Messages.`,
+      );
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const draftEstimateText = async () => {
     setBusy(true);
     setError(null);
@@ -781,7 +855,7 @@ function QuoteSection({
           Add photos of the work, tap the mic and walk the job out loud: what needs
           doing, sizes, materials, roughly how long. One tap drafts the estimate items
           from the photos and your words, and Advisor asks a couple of questions about
-          anything it can&apos;t verify. The office checks and prices them.
+          {solo ? "anything it can't verify. You check the prices before anything goes out." : "anything it can't verify. The office checks and prices them."}
         </p>
         <label className="label" htmlFor="estimate-capture-note">
           The work, in your words
@@ -829,8 +903,9 @@ function QuoteSection({
           />
         </div>
         <p className="mt-2 text-xs muted">
-          Prices only come from what you say or the price book — never made up. Anything
-          unpriced is flagged for the office below.
+          {solo
+            ? "Suggested prices are flagged “check this price” below — nothing goes to the customer until you review and send."
+            : "Prices only come from what you say or the price book — never made up. Anything unpriced is flagged for the office below."}
         </p>
       </Card>
       {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0) && (
@@ -867,20 +942,18 @@ function QuoteSection({
       )}
       {drafts.length > 0 && (
         <div className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
-          <p className="section-title" style={{ fontSize: "1rem" }}>Draft items — office review</p>
+          <p className="section-title" style={{ fontSize: "1rem" }}>{solo ? "Check these prices" : "Draft items — office review"}</p>
           <p className="text-xs muted">
-            Drafted from field notes, the price book, or added by the field crew. Lines
-            flagged “needs a price” had no price stated, and “suggested” ranges are
-            Advisor estimates — set or fix the price, then
-            approve. Nothing here reaches a customer until the office approves it, and
-            drafts never count toward job totals.
+            {solo
+              ? "Lines flagged “needs a price” had no price stated, and “suggested” ranges are Advisor estimates — check each price, fix anything off, then use it. Nothing here reaches the customer until you review and send, and drafts never count toward job totals."
+              : "Drafted from field notes, the price book, or added by the field crew. Lines flagged “needs a price” had no price stated, and “suggested” ranges are Advisor estimates — set or fix the price, then approve. Nothing here reaches a customer until the office approves it, and drafts never count toward job totals."}
           </p>
           {role !== "office" && (
             <p className="text-xs muted">Only the office can approve or reject drafts.</p>
           )}
           <ul className="list">
             {drafts.map((i) => (
-              <DraftRow key={i.id} jobId={jobId} item={i} role={role} onDone={onChange} />
+              <DraftRow key={i.id} jobId={jobId} item={i} role={role} solo={solo} onDone={onChange} />
             ))}
           </ul>
         </div>
@@ -888,8 +961,9 @@ function QuoteSection({
 
       {approved.length === 0 ? (
         <p className="text-sm muted">
-          No approved items yet. Talk it through above and the Advisor drafts them, or add
-          items by hand below.
+          {solo
+            ? "No items yet. Talk it through above and the Advisor drafts them, or add items by hand below."
+            : "No approved items yet. Talk it through above and the Advisor drafts them, or add items by hand below."}
         </p>
       ) : (
         <ul className="list">
@@ -942,16 +1016,25 @@ function QuoteSection({
 
       {role === "office" && approved.length > 0 && (
         <Card>
-          <p className="section-title" style={{ fontSize: "1rem" }}>Send this estimate</p>
+          <p className="section-title" style={{ fontSize: "1rem" }}>{solo ? "Review & send" : "Send this estimate"}</p>
           <p className="mt-1 text-sm muted">
-            Issuing freezes the exact copy the customer gets — lines and prices as they are
-            right now ({money(data.totals.quoteCents)}). You can keep editing the working
-            items afterwards; the issued copy never changes.
+            {solo
+              ? `Check the lines and prices above (${money(data.totals.quoteCents)}), then review & send — that freezes the exact copy the customer gets and drafts your text to them. Editing afterwards won't change the sent copy.`
+              : `Issuing freezes the exact copy the customer gets — lines and prices as they are right now (${money(data.totals.quoteCents)}). You can keep editing the working items afterwards; the issued copy never changes.`}
           </p>
           <div className="mt-2">
-            <PrimaryBtn ariaLabel="Issue estimate — freeze a copy of these line items" disabled={busy} onClick={() => void issue()}>
-              {busy ? "Issuing…" : "Issue estimate"}
+            <PrimaryBtn
+              ariaLabel={solo ? "Review and send estimate — freeze a copy and draft the customer text" : "Issue estimate — freeze a copy of these line items"}
+              disabled={busy || (solo && drafts.length > 0)}
+              onClick={() => void (solo ? reviewAndSend() : issue())}
+            >
+              {busy ? (solo ? "Sending…" : "Issuing…") : solo ? "Review & send estimate" : "Issue estimate"}
             </PrimaryBtn>
+            {solo && drafts.length > 0 && (
+              <p className="mt-1 text-xs muted">
+                {drafts.length} draft line{drafts.length === 1 ? "" : "s"} still to check above — use or remove {drafts.length === 1 ? "it" : "them"} before sending.
+              </p>
+            )}
           </div>
           {estimates.length > 0 && (
             <div className="mt-3" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
@@ -1093,7 +1176,7 @@ function FrozenDocCard({ doc }: { doc: FrozenDoc }) {
   );
 }
 
-function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem; role: Role; onDone: () => void }) {
+function DraftRow({ jobId, item, role, solo, onDone }: { jobId: number; item: LineItem; role: Role; solo?: boolean; onDone: () => void }) {
   const [description, setDescription] = useState(item.description);
   const [price, setPrice] = useState(item.unitPriceCents > 0 ? (item.unitPriceCents / 100).toFixed(2) : "");
   const [qty, setQty] = useState(String(item.qty));
@@ -1147,7 +1230,7 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
           : item.source === "history"
             ? "from your past approved work — office check"
             : item.source === "suggested"
-              ? `suggested ${item.suggestedLowCents != null && item.suggestedHighCents != null ? `${money(item.suggestedLowCents)}–${money(item.suggestedHighCents)}` : "range"} (${item.priceConfidence ?? "low"} confidence) — office check${item.priceBasis ? ` · ${item.priceBasis}` : ""}`
+              ? `suggested ${item.suggestedLowCents != null && item.suggestedHighCents != null ? `${money(item.suggestedLowCents)}–${money(item.suggestedHighCents)}` : "range"} (${item.priceConfidence ?? "low"} confidence) — ${solo ? "check this price" : "office check"}${item.priceBasis ? ` · ${item.priceBasis}` : ""}`
               : item.source === "voice_draft"
                 ? "drafted from a field note"
                 : "added by the field crew"}
@@ -1170,8 +1253,8 @@ function DraftRow({ jobId, item, role, onDone }: { jobId: number; item: LineItem
             <label className="label" htmlFor={`draft-price-${item.id}`}>Price each ($)</label>
             <input id={`draft-price-${item.id}`} className="input" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
           </div>
-          <PrimaryBtn ariaLabel={`Approve draft item ${item.description}`} disabled={busy} onClick={() => void approve()}>
-            Approve
+          <PrimaryBtn ariaLabel={solo ? `Use this price for ${item.description}` : `Approve draft item ${item.description}`} disabled={busy} onClick={() => void approve()}>
+            {solo ? "Use this price" : "Approve"}
           </PrimaryBtn>
           <GhostBtn ariaLabel={`Reject draft item ${item.description}`} disabled={busy} onClick={() => void reject()}>
             Reject
@@ -1737,7 +1820,7 @@ function CostsSection({
 
 // --- Invoices, payments & refunds -------------------------------------------------
 
-function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDetailData; onChange: () => void }) {
+function InvoiceSection({ jobId, data, solo, onChange }: { jobId: number; data: JobDetailData; solo?: boolean; onChange: () => void }) {
   const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1790,7 +1873,7 @@ function InvoiceSection({ jobId, data, onChange }: { jobId: number; data: JobDet
   };
 
   return (
-    <Section title="Invoices & payments">
+    <Section title={solo ? "Invoice & payment" : "Invoices & payments"}>
       <ErrBox error={error} />
       {data.invoices.length === 0 ? (
         <>

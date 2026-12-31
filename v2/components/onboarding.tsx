@@ -67,6 +67,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
   const [bizName, setBizName] = useState("");
   const [trade, setTrade] = useState("");
   const [businessSize, setBusinessSize] = useState<BusinessSize>("solo");
+  const [serviceZip, setServiceZip] = useState("");
   const [code, setCode] = useState("");
   // One error slot per form — an error must only show in the form submitted.
   const [accountError, setAccountError] = useState<string | null>(null);
@@ -239,19 +240,19 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
           <h2 className="section-title" style={{ fontSize: "1.25rem" }}>You&apos;re set up — next steps</h2>
           <p className="mt-1 text-sm muted">
             {solo
-              ? "You're set up Solo — just you, no crew invites to send. Three quick things, in any order:"
+              ? "You're set up Just me — one flow, no crew invites to send. Your Getting Started checklist on Today walks the rest, in any order:"
               : "You're the office: jobs, estimates, invoices and money are yours. Three quick things, in any order:"}
           </p>
           <div className="mt-3 form-stack">
             {solo ? (
               <>
                 <div>
-                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Add your first customer</p>
-                  <p className="mt-1 text-sm muted">Every job belongs to a customer — add them in the Customers tab.</p>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>1. Start your first estimate</p>
+                  <p className="mt-1 text-sm muted">Photo, talk, or type — no customer or job needed to start.</p>
                 </div>
                 <div>
-                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Create your first job</p>
-                  <p className="mt-1 text-sm muted">A lead is just a name, a job, and an address.</p>
+                  <p className="text-sm" style={{ fontWeight: 600, margin: 0 }}>2. Check your prices</p>
+                  <p className="mt-1 text-sm muted">Markup and starter price book, edited to yours.</p>
                 </div>
               </>
             ) : (
@@ -459,7 +460,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                   return;
                 }
                 void run(
-                  () => createBusiness({ businessName: bizName, trade, role: "office", businessSize }),
+                  () => createBusiness({ businessName: bizName, trade, role: "office", businessSize, serviceZip }),
                   setCreateError,
                   (r) => setCreatedCode(r?.inviteCode || "See Setup"),
                 );
@@ -500,7 +501,24 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
                 </p>
               </div>
               <div>
-                <span className="label">Business size</span>
+                <label className="label" htmlFor="onb-zip">Service ZIP (optional)</label>
+                <input
+                  id="onb-zip"
+                  className="input"
+                  maxLength={10}
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  value={serviceZip}
+                  onChange={(e) => setServiceZip(e.target.value)}
+                  placeholder="e.g. 64106"
+                />
+                <p className="mt-1 text-xs muted">
+                  Prices your area for suggested estimate lines. Change it anytime in
+                  Setup → Advisor.
+                </p>
+              </div>
+              <div>
+                <span className="label">Who uses the app?</span>
                 {SIZE_OPTIONS.map((opt) => (
                   <label key={opt.value} className="toggle-row" style={{ cursor: "pointer" }}>
                     <input

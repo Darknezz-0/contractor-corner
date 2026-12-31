@@ -2,6 +2,9 @@
 // name, member · role · trade, the "N to sync" badge, and a hamburger
 // menu holding every destination (Rob, Dec 20, 2026: bottom nav moved
 // into the menu; Billing was too hard to find buried in Setup).
+// Solo unified flow (Rob, Dec 31, 2026): "Just me" gets its own
+// layout — bottom nav Today / Jobs / Money / More (Customers, Setup,
+// Help live in More), no Office/Field labels. Team layout unchanged.
 // Field accounts get Jobs / Customers / Setup only: Money, Prices and
 // Billing are office-only. Platform Admin shows for platform admins
 // only. Inside /admin the business menu is hidden (admin has its own
@@ -45,6 +48,7 @@ function ShellInner({
   accountName,
   role,
   features,
+  isSolo,
   isPlatformAdmin,
   trial,
   children,
@@ -54,6 +58,7 @@ function ShellInner({
   accountName: string;
   role: Role;
   features?: WorkspaceFeatures;
+  isSolo?: boolean;
   isPlatformAdmin?: boolean;
   trial?: TrialNoteInput;
   children: ReactNode;
@@ -143,7 +148,8 @@ function ShellInner({
               {businessName?.trim() || "FieldNDesk"}
             </p>
             <p className="cc-header-sub">
-              {accountName} · {role === "field" ? "Field" : "Office"}
+              {accountName}
+              {!isSolo ? ` · ${role === "field" ? "Field" : "Office"}` : ""}
               {trade?.trim() ? ` · ${trade}` : ""}
             </p>
           </div>
@@ -175,7 +181,7 @@ function ShellInner({
           )}
         </div>
         {menuOpen && pathname !== "/admin" && (
-          <nav id="cc-main-menu" aria-label="Main menu" className="cc-menu">
+          <nav id="cc-main-menu" aria-label="Main menu" className={isSolo ? "cc-menu cc-menu-solo" : "cc-menu"}>
             {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
               <Link
                 key={t.href}
@@ -230,7 +236,54 @@ function ShellInner({
         </div>
       )}
 
-      <main id="cc-main" className="cc-main" tabIndex={-1}>{children}</main>
+      <main
+        id="cc-main"
+        className="cc-main"
+        tabIndex={-1}
+        style={isSolo && pathname !== "/admin" ? { paddingBottom: "6rem" } : undefined}
+      >
+        {children}
+      </main>
+
+      {isSolo && pathname !== "/admin" && (
+        <nav aria-label="Main" className="cc-nav">
+          <div className="cc-nav-inner" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+            <Link
+              href="/jobs"
+              aria-current={pathname === "/jobs" ? "page" : undefined}
+              className="cc-nav-btn"
+              onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
+            >
+              Today
+            </Link>
+            <Link
+              href="/jobs?view=jobs"
+              className="cc-nav-btn"
+              onClick={() => setMenuOpen(false)}
+            >
+              Jobs
+            </Link>
+            <Link
+              href="/money"
+              aria-current={pathname === "/money" ? "page" : undefined}
+              className="cc-nav-btn"
+              onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
+            >
+              Money
+            </Link>
+            <button
+              type="button"
+              aria-label={menuOpen ? "Close more menu" : "Open more menu — customers, setup, help"}
+              aria-expanded={menuOpen}
+              aria-controls="cc-main-menu"
+              className="cc-nav-btn"
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              More
+            </button>
+          </div>
+        </nav>
+      )}
 
     </div>
   );
@@ -242,6 +295,7 @@ export function AppShell(props: {
   accountName: string;
   role: Role;
   features?: WorkspaceFeatures;
+  isSolo?: boolean;
   isPlatformAdmin?: boolean;
   trial?: TrialNoteInput;
   children: ReactNode;

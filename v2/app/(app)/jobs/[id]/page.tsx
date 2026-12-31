@@ -37,5 +37,5 @@ export default function JobDetailPage() {
       </div>
     );
   }
-  return <JobDetail jobId={jobId} role={state.data.role} memberName={state.data.accountName} />;
+  return <JobDetail jobId={jobId} role={state.data.role} memberName={state.data.accountName} solo={state.data.isSolo} />;
 }

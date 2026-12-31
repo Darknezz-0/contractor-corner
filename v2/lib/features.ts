@@ -15,23 +15,30 @@
 
 export type BusinessSize = "solo" | "small_team" | "company";
 
-/** Plain-English size choices shown on the picker (Rob, Dec 16, 2026). */
+/**
+ * Plain-English "Who uses the app?" choices (Rob, Dec 31, 2026).
+ * Just me gets its own unified layout/flow; the crew choices keep
+ * the office/field split. Switch anytime — nothing is lost and the
+ * price doesn't change.
+ */
 export const SIZE_OPTIONS: { value: BusinessSize; label: string; description: string }[] = [
   {
     value: "solo",
-    label: "Solo — just me",
-    description: "You are field and office. Full access, approve your own work, no invites or split screens.",
+    label: "Just me",
+    description:
+      "One simple flow: estimate, do the work, invoice, get paid. No invites, no split screens — everything in one place.",
   },
   {
     value: "small_team",
-    label: "Crew — small team",
+    label: "Me + crew",
     description:
       "You run the office, your crew works the field. They join with an invite code and see only their jobs, no money; you see everything.",
   },
   {
     value: "company",
-    label: "Crew — company",
-    description: "Bigger operation — same office and field setup, with approvals and scheduling turned on too.",
+    label: "Office + crew",
+    description:
+      "Bigger operation — office and field setup, with approvals and scheduling turned on too.",
   },
 ];
 
@@ -133,21 +140,9 @@ export function withTeamEnabled(features: WorkspaceFeatures): WorkspaceFeatures 
   return { ...features, team: true, approvals: true };
 }
 
-// --- Getting Started checklist -------------------------------------------
-// The checklist must match the preset the owner actually picked
-// (Chris/Rob, Dec 26, 2026): Solo hides team invites, so telling a
-// solo owner to "Add a teammate" is a dead end — the invite code
-// isn't even on screen. Keyed off the team FEATURE (the real gate),
-// not the size label, so a solo owner who turned team on by hand
-// gets the teammate step back.
-
-export type ChecklistStepKey = "name" | "teammate" | "customer" | "job";
-
-export function gettingStartedStepKeys(teamEnabled: boolean): ChecklistStepKey[] {
-  return teamEnabled
-    ? ["name", "teammate", "customer"]
-    : ["name", "customer", "job"];
-}
+// Getting Started checklist keys/signals live in lib/solo-flow.ts
+// (one 5-step checklist for everyone, Rob Dec 31, 2026; team
+// workspaces get the invite step added, never a second checklist).
 
 export function isBusinessSize(v: unknown): v is BusinessSize {
   return v === "solo" || v === "small_team" || v === "company";

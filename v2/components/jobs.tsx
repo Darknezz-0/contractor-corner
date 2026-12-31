@@ -11,7 +11,14 @@ import { getDashboard } from "@/lib/actions/dashboard";
 import { listJobs, saveJob } from "@/lib/actions/jobs";
 import { listCustomers, saveCustomer } from "@/lib/actions/customers";
 import { getState, updateFeatures } from "@/lib/actions/state";
-import { gettingStartedStepKeys, withTeamEnabled, type ChecklistStepKey } from "@/lib/features";
+import { withTeamEnabled } from "@/lib/features";
+import {
+  gettingStartedDone,
+  gettingStartedKeys,
+  soloStageFilter,
+  soloStageRows,
+  type GettingStartedKey,
+} from "@/lib/solo-flow";
 import { useLoad, useOutbox, type CaptureFn } from "@/components/outbox-context";
 import { Card, ChecklistBtn, ErrBox, GhostBtn, PrimaryBtn, StatusChip } from "@/components/ui";
 import { errText, money, newClientId, STATUS_DOT, STATUS_LABEL } from "@/lib/helpers";
@@ -20,12 +27,18 @@ import type { Dashboard, Job, JobStatus, Role, State } from "@/lib/types";
 import { HeadingIcon } from "@/components/heading-icon";
 import { primaryNextStep } from "@/lib/next-step";
 
-export function MoneyBoard({ dash }: { dash: Dashboard }) {
-  const cells: { label: string; value: number; tone?: string }[] = [
-    { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--green)" },
-    { label: "Still owed", value: dash.outstandingCents },
-    { label: "Profit this month", value: dash.profitMonthCents, tone: dash.profitMonthCents >= 0 ? "var(--green)" : "var(--red)" },
-  ];
+export function MoneyBoard({ dash, solo }: { dash: Dashboard; solo?: boolean }) {
+  // Solo Today snapshot (Rob, Dec 31, 2026): owed / paid first.
+  const cells: { label: string; value: number; tone?: string }[] = solo
+    ? [
+        { label: "Still owed to you", value: dash.outstandingCents },
+        { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--green)" },
+      ]
+    : [
+        { label: "Collected this month", value: dash.collectedMonthCents, tone: "var(--green)" },
+        { label: "Still owed", value: dash.outstandingCents },
+        { label: "Profit this month", value: dash.profitMonthCents, tone: dash.profitMonthCents >= 0 ? "var(--green)" : "var(--red)" },
+      ];
   return (
     <div className="money-board">
       {cells.map((c) => (
@@ -58,12 +71,61 @@ export function PipelineBoard({
   filter,
   onSelect,
   role,
+  solo,
 }: {
   jobs: Job[];
   filter: string;
   onSelect: (key: string) => void;
   role: Role;
+  solo?: boolean;
 }) {
+  if (solo) {
+    const stageRows = soloStageRows(jobs);
+    if (stageRows.length === 0) return null;
+    const maxStageValue = Math.max(...stageRows.map((r) => r.valueCents), 1);
+    return (
+      <Card>
+        <p className="section-title">Jobs by stage</p>
+        <p className="text-xs muted">
+          Lead → Estimate sent → Won → In progress → Invoice → Paid. Tap a stage to see
+          just those jobs.
+        </p>
+        <ul className="list">
+          {stageRows.map((r) => (
+            <li key={r.key}>
+              <button
+                type="button"
+                aria-label={`Show ${r.label} jobs`}
+                aria-pressed={filter === soloStageFilter(r.key)}
+                onClick={() => onSelect(soloStageFilter(r.key))}
+                className={`pipe-row-btn ${filter === soloStageFilter(r.key) ? "active" : ""}`}
+              >
+                <span className="row-between-center">
+                  <span className="row-wrap text-sm" style={{ fontWeight: 500 }}>
+                    {r.label}
+                    <span className="muted">
+                      · {r.count} job{r.count === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <span className="font-display money-amt" style={{ fontSize: "1.125rem", fontWeight: 700 }}>
+                    {money(r.valueCents)}
+                  </span>
+                </span>
+                <span aria-hidden className="pipe-bar">
+                  <span
+                    style={{
+                      width: `${Math.max(4, Math.round((r.valueCents / maxStageValue) * 100))}%`,
+                      background: "var(--accent)",
+                    }}
+                  />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    );
+  }
   const rows = PIPELINE_STAGES.map((s) => {
     const inStage = jobs.filter((j) => !j.archived && j.status === s);
     return {
@@ -125,14 +187,14 @@ export function PipelineBoard({
 
 function GettingStarted({
   state,
-  customerCount,
-  jobCount,
+  jobs,
+  hasInvoice,
   onGoTab,
   onNewJob,
 }: {
   state: State | undefined;
-  customerCount: number;
-  jobCount: number;
+  jobs: Job[];
+  hasInvoice: boolean;
   onGoTab: (href: string) => void;
   onNewJob: () => void;
 }) {
@@ -141,51 +203,69 @@ function GettingStarted({
   );
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
-  // Solo (team feature off) must never be told to add a teammate —
-  // the invite code is hidden, so that step was a dead end
-  // (Chris/Rob, Dec 26, 2026). Solo gets customer + first job
-  // instead, plus an optional one-tap switch to a team below.
+  // ONE Getting Started checklist for everyone (Rob, Dec 31, 2026):
+  // five steps, skippable and resumable, done state from real
+  // workspace signals. Team workspaces get the invite step added —
+  // never a second checklist, and Solo is never told to add a
+  // teammate as a required step.
   const teamEnabled = state?.features.team ?? false;
+  const done = gettingStartedDone({
+    businessName: state?.businessName ?? "",
+    trade: state?.trade ?? "",
+    memberCount: state?.members.length ?? 1,
+    guidedSetupCompleted: state?.guidedSetupCompleted ?? false,
+    jobs,
+    hasInvoice,
+  });
+  const firstJobId = jobs.find((j) => !j.archived)?.id;
   const allSteps: Record<
-    ChecklistStepKey,
-    { label: string; hint: string; done: boolean; action: string; go: () => void }
+    GettingStartedKey,
+    { label: string; hint: string; action: string; go: () => void }
   > = {
-    name: {
-      label: "Name your business",
-      hint: "Shows at the top of the app and on customer texts.",
-      done: Boolean(state?.businessName?.trim()),
+    business: {
+      label: "Business name, trade & ZIP",
+      hint: "Shows on estimates and invoices, and prices your area.",
       action: "Open Setup",
       go: () => onGoTab("/setup/account"),
     },
     teammate: {
       label: "Add a teammate",
-      hint: "Field and office share the same jobs. Teammates join with your invite code in Setup.",
-      done: (state?.members.length ?? 0) > 1,
+      hint: "They join with your invite code and see only their jobs, never the money.",
       action: "Invite code",
       go: () => onGoTab("/setup/team"),
     },
-    customer: {
-      label: "Add your first customer",
-      hint: "Add them right in the New job form — name is all you need.",
-      done: customerCount > 0,
-      action: "New job",
-      go: onNewJob,
+    prices: {
+      label: "Prices — markup & starter price book",
+      hint: "Two minutes: your markup and example prices, edited to yours.",
+      action: "Set prices",
+      go: () => onGoTab("/setup/advisor"),
     },
-    job: {
-      label: "Create your first job",
-      hint: "A lead is just a name, a job, and an address — tap \u201C+ New job\u201D below.",
-      done: jobCount > 0,
-      action: "New job",
-      go: onNewJob,
+    estimate: {
+      label: "First estimate — photo, talk, or type",
+      hint: "No customer or job needed to start. The Advisor drafts the lines.",
+      action: "Start estimate",
+      go: () => onGoTab("/estimates"),
+    },
+    send: {
+      label: "Send it",
+      hint: "Review the prices, then send the estimate to the customer.",
+      action: "Open job",
+      go: () => (firstJobId ? onGoTab(`/jobs/${firstJobId}?section=estimate`) : onNewJob()),
+    },
+    invoice: {
+      label: "Invoice & how you get paid",
+      hint: "Turn the finished job into an invoice and record the payment.",
+      action: "Open Money",
+      go: () => onGoTab("/money"),
     },
   };
-  const steps = gettingStartedStepKeys(teamEnabled).map((k) => allSteps[k]);
+  const steps = gettingStartedKeys(teamEnabled).map((k) => ({ key: k, ...allSteps[k], done: done[k] }));
   const doneCount = steps.filter((s) => s.done).length;
   if (dismissed || doneCount === steps.length) return null;
 
-  // One tap from Solo to Small team: team invites + approvals on,
+  // One tap from Just me to Me + crew: team invites + approvals on,
   // every other setting left alone, then straight to the invite
-  // code. Price doesn't change; switch back in Setup > Features.
+  // code. Same data, same job flow. Price doesn't change.
   const enableTeam = async () => {
     if (!state) return;
     setTeamBusy(true);
@@ -220,9 +300,12 @@ function GettingStarted({
           ✕
         </button>
       </div>
+      <p className="text-xs muted" style={{ margin: 0 }}>
+        Skip any step and come back — nothing here blocks your work.
+      </p>
       <ul className="list">
         {steps.map((s) => (
-          <li key={s.label} className="row-wrap" style={{ flexWrap: "nowrap" }}>
+          <li key={s.key} className="row-wrap" style={{ flexWrap: "nowrap" }}>
             <span aria-hidden className={`check-circle ${s.done ? "done" : ""}`}>
               {s.done ? "✓" : ""}
             </span>
@@ -240,28 +323,22 @@ function GettingStarted({
           </li>
         ))}
       </ul>
-      {!teamEnabled && (
+      {!teamEnabled && state?.role === "office" && (
         <div className="mt-2">
           <p className="text-xs muted" style={{ margin: 0 }}>
-            You&apos;re set up Solo, so no teammate is needed. Hiring help? One tap
-            switches you to Small team and shows your invite code — helpers join as
-            Field, see only their jobs, and never see the money. It doesn&apos;t
-            change the price, and you can switch back anytime in Setup → Features.
+            You&apos;re set up Just me, so no teammate is needed. Hiring help? One tap
+            switches you to Me + crew and shows your invite code — helpers see only
+            their jobs and never see the money. It doesn&apos;t change the price, and
+            you can switch back anytime in Setup → Features.
           </p>
-          {state?.role === "office" ? (
-            <div className="mt-2">
-              <ChecklistBtn
-                ariaLabel="Add a teammate — turn on team invites"
-                onClick={() => void enableTeam()}
-              >
-                {teamBusy ? "Turning on team…" : "Add a teammate"}
-              </ChecklistBtn>
-            </div>
-          ) : (
-            <p className="mt-1 text-xs muted" style={{ margin: 0 }}>
-              The office can turn team invites on in Setup → Team &amp; invite code.
-            </p>
-          )}
+          <div className="mt-2">
+            <ChecklistBtn
+              ariaLabel="Add a teammate — turn on team invites"
+              onClick={() => void enableTeam()}
+            >
+              {teamBusy ? "Turning on team…" : "Add a teammate"}
+            </ChecklistBtn>
+          </div>
           <ErrBox error={teamError} />
         </div>
       )}
@@ -291,9 +368,15 @@ export function JobsView() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const customer = Number(params.get("customer"));
-    if (params.get("new") === "1") {
-      if (Number.isInteger(customer) && customer > 0) setPresetCustomerId(customer);
+    if (params.get("new") === "1" && Number.isInteger(customer) && customer > 0) {
+      setPresetCustomerId(customer);
       setShowForm(true);
+    }
+    if (params.get("view") === "jobs") {
+      // Solo bottom-nav Jobs: same Today screen, landed on the list.
+      setTimeout(() => {
+        document.getElementById("all-jobs")?.scrollIntoView({ block: "start" });
+      }, 350);
     }
   }, []);
   const [notice, setNotice] = useState<string | null>(null);
@@ -304,18 +387,10 @@ export function JobsView() {
 
   const state = stateLoad.data;
   const role: Role = state?.role ?? "office";
-  // Solo view toggle: owner is field+office; Field view hides money
-  // for jobsite focus, Office view is full access. Display only —
-  // permissions never change. Crew accounts never see the toggle.
-  const [soloView, setSoloView] = useState<"office" | "field">(() => {
-    try {
-      return localStorage.getItem("cc-solo-view") === "field" ? "field" : "office";
-    } catch {
-      return "office";
-    }
-  });
-  const viewRole: Role =
-    state?.isSolo && role === "office" ? soloView : role;
+  // Solo unified flow (Rob, Dec 31, 2026): no Office/Field toggle.
+  // Just me sees one flow with money; crew visibility is by role.
+  const solo = Boolean(state?.isSolo) && role === "office";
+  const viewRole: Role = role;
 
   const activeFilter = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
   const visible = (jobs.data?.jobs ?? []).filter((j) => activeFilter?.match(j) ?? true);
@@ -354,6 +429,7 @@ export function JobsView() {
     null;
   const nextStep = primaryNextStep({
     role,
+    solo,
     guidedSetupCompleted: state.guidedSetupCompleted,
     draftApproval: draftJob
       ? { count: draftJob.draftCount, jobId: draftJob.id }
@@ -374,6 +450,16 @@ export function JobsView() {
 
   return (
     <div>
+      {solo && (
+        <div className="page-head">
+          <h2 className="page-title"><HeadingIcon icon="briefcase" />Today</h2>
+        </div>
+      )}
+      {solo && (
+        <p className="page-subtitle">
+          Estimate it, do the work, invoice it, get paid — one flow, just you.
+        </p>
+      )}
       <Card>
         <p className="text-xs muted" style={{ margin: 0, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
           Next step
@@ -392,43 +478,30 @@ export function JobsView() {
             {nextStep.button}
           </PrimaryBtn>
         </div>
-        {nextStep.href !== "/estimates" && (
-          <div className="mt-2">
-            <GhostBtn
-              ariaLabel="Start a quick estimate"
+        {solo ? (
+          <div className="mt-3">
+            <PrimaryBtn
+              ariaLabel="Start estimate — photo, talk, or type"
               onClick={() => router.push("/estimates")}
             >
-              ⚡ Start estimate
-            </GhostBtn>
+              ⚡ Start estimate — photo, talk, or type
+            </PrimaryBtn>
           </div>
+        ) : (
+          nextStep.href !== "/estimates" && (
+            <div className="mt-2">
+              <GhostBtn
+                ariaLabel="Start a quick estimate"
+                onClick={() => router.push("/estimates")}
+              >
+                ⚡ Start estimate
+              </GhostBtn>
+            </div>
+          )
         )}
       </Card>
-      {state.isSolo && role === "office" && (
-        <div className="filter-row" role="group" aria-label="Solo view">
-          {(["office", "field"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={soloView === v}
-              className="filter-btn"
-              style={{ minHeight: "48px" }}
-              onClick={() => {
-                setSoloView(v);
-                try {
-                  localStorage.setItem("cc-solo-view", v);
-                } catch {
-                  // View still holds for this visit.
-                }
-              }}
-            >
-              {v === "office" ? "Office view" : "Field view"}
-            </button>
-          ))}
-          <span className="text-xs muted">Solo: you control both. Field view hides money on site.</span>
-        </div>
-      )}
-      {viewRole === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} />}
-      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={viewRole} />}
+      {viewRole === "office" && state.features.moneyView && dash.data && <MoneyBoard dash={dash.data} solo={solo} />}
+      {jobs.data && <PipelineBoard jobs={jobs.data.jobs} filter={filter} onSelect={setFilter} role={viewRole} solo={solo} />}
       {state && (
         <p className="mt-2 text-xs muted">
           {state.jobsThisMonth} of {state.freeJobLimit} free jobs used this month.
@@ -436,15 +509,17 @@ export function JobsView() {
         </p>
       )}
 
-      <GettingStarted
-        state={state}
-        customerCount={(customers.data?.customers.length ?? 0) + queuedCustomers.length}
-        jobCount={(jobs.data?.jobs.length ?? 0) + queuedJobs.length}
-        onGoTab={(href) => router.push(href)}
-        onNewJob={() => setShowForm(true)}
-      />
+      {role === "office" && (
+        <GettingStarted
+          state={state}
+          jobs={jobs.data?.jobs ?? []}
+          hasInvoice={(dash.data?.unpaid.length ?? 0) > 0 || (dash.data?.outstandingCents ?? 0) > 0 || (dash.data?.collectedMonthCents ?? 0) > 0}
+          onGoTab={(href) => router.push(href)}
+          onNewJob={() => setShowForm(true)}
+        />
+      )}
 
-      <div className="page-head">
+      <div className="page-head" id="all-jobs">
         <h2 className="page-title"><HeadingIcon icon="briefcase" />Jobs</h2>
         {showForm ? (
           <GhostBtn onClick={() => setShowForm(false)}>Close new job form</GhostBtn>
@@ -522,9 +597,7 @@ export function JobsView() {
           </p>
           <p className="mt-1 text-sm muted">
             {(jobs.data?.jobs.length ?? 0) === 0
-              ? showForm
-                ? "Fill in the New job form above — customer name and job title are all you need to start."
-                : "Start the first one — a lead is just a name, a job, and an address."
+              ? "Tap “+ New job” to start the first one — a lead is just a name, a job, and an address."
               : "Nothing matches this filter. Try another status."}
           </p>
           {!showForm && (

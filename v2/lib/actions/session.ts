@@ -158,6 +158,9 @@ const createBusinessRequest = z.object({
   role: z.enum(["field", "office"]),
   // Business size shapes the app at creation (feature preset).
   businessSize: z.enum(["solo", "small_team", "company"]).optional(),
+  // Service ZIP from the setup wizard — prices the area for
+  // suggested lines (advisor prefs, editable in Setup → Advisor).
+  serviceZip: z.string().max(10).optional(),
 });
 
 /**
@@ -243,7 +246,7 @@ export async function createBusiness(input: z.infer<typeof createBusinessRequest
   // Seed default Advisor business preferences (all checks on, balanced).
   await admin
     .from("advisor_business_preferences")
-    .insert({ workspace_id: wsId })
+    .insert({ workspace_id: wsId, service_zip: (args.serviceZip ?? "").trim() })
     .then(() => undefined);
   await logSystemEvent({ type: "business_created", message: `Business created (${args.trade.trim() || "trade not set"}, ${size})`, actorEmail: userEmail, workspaceId: wsId, businessName: baseRow.business_name });
   return { ok: true as const, workspaceId: wsId, inviteCode: baseRow.invite_code };
