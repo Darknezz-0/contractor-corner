@@ -27,7 +27,7 @@ test("both cards carry equal weight: same shape, both name the terms", () => {
   assert.match(trial, /Advisor/);
   assert.match(cards[0].note, /No card\. Ends February 26, 2027\. Then free plan — no charge\./);
   assert.match(cards[1].benefits.join(" "), /4 jobs a month/);
-  assert.match(cards[1].note, /Start the trial anytime in Setup → Billing\./);
+  assert.match(cards[1].note, /Start the trial anytime in Setup → Subscription & Billing\./);
   // No AI wording anywhere on the cards.
   assert.doesNotMatch(JSON.stringify(cards), /\bAI\b/);
 });
@@ -43,7 +43,7 @@ test("confirmation lines name the plan they picked", () => {
     /You're on the free trial until February 2[56], 2027/,
   );
   assert.match(trialChoiceConfirmation("free"), /You're on the free plan/);
-  assert.match(trialChoiceConfirmation("free"), /Setup → Billing/);
+  assert.match(trialChoiceConfirmation("free"), /Setup → Subscription & Billing/);
 });
 
 const now = Date.UTC(2026, 11, 26, 12, 0, 0);

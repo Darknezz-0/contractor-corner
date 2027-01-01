@@ -857,8 +857,8 @@ export async function assertFreeJobLimit(
   if (used >= limit) {
     throw new FreeJobLimitError(
       sess.workspace.trial_started_at
-        ? `You've used ${used} of ${limit} free jobs this month. Start the subscription in Setup → Billing to add more.`
-        : `You've used ${used} of ${limit} free jobs this month. In Setup → Billing you can start two months free — no card required — or subscribe to add more.`,
+        ? `You've used ${used} of ${limit} free jobs this month. Start the subscription in Setup → Subscription & Billing to add more.`
+        : `You've used ${used} of ${limit} free jobs this month. In Setup → Subscription & Billing you can start two months free — no card required — or subscribe to add more.`,
     );
   }
 }

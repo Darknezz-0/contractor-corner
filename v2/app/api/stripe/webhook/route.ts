@@ -6,7 +6,7 @@
 // Subscription state is cached on `workspaces` from these events —
 // never from the Checkout redirect. A failed payment marks the
 // workspace past_due (access to the paid-through date, then free —
-// see lib/stripe/billing-lifecycle.ts), shows in Setup → Billing, and
+// see lib/stripe/billing-lifecycle.ts), shows in Setup → Subscription & Billing, and
 // emails the owner an update-your-card notice via Resend. Customer
 // card payments are Stage 4 and are NOT handled here.
 

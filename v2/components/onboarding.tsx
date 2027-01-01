@@ -206,7 +206,7 @@ export function OnboardingClient({ advisor }: { advisor: boolean }) {
             </h2>
             <p className="mt-1 text-sm muted">
               Either way, no card today — and you can change your mind in
-              Setup → Billing.
+              Setup → Subscription & Billing.
             </p>
             <TrialChoiceCards
               busy={trialBusy}

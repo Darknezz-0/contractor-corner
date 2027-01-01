@@ -537,7 +537,7 @@ export async function convertQuickEstimate(
         jobId: null,
         customerId: null,
         error:
-          "You've used your free jobs this month, so this estimate can't become a job yet. In Setup → Billing you can start two months free — no card required — or subscribe. The draft stays saved either way.",
+          "You've used your free jobs this month, so this estimate can't become a job yet. In Setup → Subscription & Billing you can start two months free — no card required — or subscribe. The draft stays saved either way.",
       };
     }
     return {

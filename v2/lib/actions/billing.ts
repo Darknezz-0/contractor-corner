@@ -26,7 +26,7 @@ import { featureEnabled } from "@/lib/flags";
 import { adminDb, dbError } from "@/lib/db/helpers";
 import { logSystemEvent } from "@/lib/system-log";
 
-/** The workspace's cached subscription state, for Setup → Billing. */
+/** The workspace's cached subscription state, for Setup → Subscription & Billing. */
 export async function getBillingStatus() {
   const sess = await requireSess();
   requireOffice(sess);

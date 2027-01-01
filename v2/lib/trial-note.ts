@@ -1,6 +1,6 @@
 // Free-trial banner copy (Rob, Dec 26, 2026: "put a free trial note
 // somewhere on site or people may not find it"). The trial is opt-in
-// and its start button lives in Setup → Billing, so the banner is the
+// and its start button lives in Setup → Subscription & Billing, so the banner is the
 // signpost: not started yet, running (days left), or ended. Paying
 // subscribers see nothing. Pure so it is unit-testable.
 

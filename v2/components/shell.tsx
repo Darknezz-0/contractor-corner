@@ -195,7 +195,7 @@ function ShellInner({
             ))}
             {role === "office" && (
               <Link href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
-                Billing / Subscription
+                Subscription &amp; Billing
               </Link>
             )}
             <Link href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>

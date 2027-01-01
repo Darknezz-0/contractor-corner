@@ -4,7 +4,7 @@
 // owner can tap without registering it as a decision. Pure copy and
 // gating logic so the flow is unit-testable; the cards themselves
 // live in components/trial-choice.tsx and are shared by onboarding
-// (final step, owner only) and Setup → Billing.
+// (final step, owner only) and Setup → Subscription & Billing.
 
 export type TrialChoice = "trial" | "free";
 
@@ -68,7 +68,7 @@ export function trialChoiceCards(endsLabel: string): TrialChoiceCardCopy[] {
         "Estimates, invoices and money",
         "No card, nothing to cancel",
       ],
-      note: "Start the trial anytime in Setup → Billing.",
+      note: "Start the trial anytime in Setup → Subscription & Billing.",
     },
   ];
 }
@@ -84,7 +84,7 @@ export function trialChoiceConfirmation(
       ? `You're on the free trial until ${ends} — full plan, no card. Then the free plan, no charge.`
       : "You're on the free trial — full plan, no card. Then the free plan, no charge.";
   }
-  return "You're on the free plan — 4 jobs a month. Start the 2-month free trial anytime in Setup → Billing.";
+  return "You're on the free plan — 4 jobs a month. Start the 2-month free trial anytime in Setup → Subscription & Billing.";
 }
 
 /**

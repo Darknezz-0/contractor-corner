@@ -108,7 +108,7 @@ function dateOnly(iso: string | null | undefined): string | null {
  * Failed-payment email to the business owner (sent via Resend from the
  * invoice.payment_failed webhook). Plain copy, no card details, tells
  * them exactly what happens and when: update the card in
- * Setup → Billing, access runs to the paid-through date, then free
+ * Setup → Subscription & Billing, access runs to the paid-through date, then free
  * plan — records stay saved and exportable.
  */
 export function failedPaymentEmail(args: {
@@ -129,7 +129,7 @@ export function failedPaymentEmail(args: {
     "",
     "To keep the full plan, update your card here:",
     `${args.appUrl.replace(/\/$/, "")}/setup/billing`,
-    "Open Setup → Billing → Manage billing and enter a working card.",
+    "Open Setup → Subscription & Billing → Manage subscription & billing and enter a working card.",
     "",
   ];
   if (retry) {

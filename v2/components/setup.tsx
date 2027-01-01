@@ -42,7 +42,7 @@ const SETUP_SECTIONS: { id: SetupSectionId; title: string; desc: string }[] = [
   { id: "features", title: "Features", desc: "Turn parts of the app on or off to fit your business." },
   { id: "team", title: "Team & invite code", desc: "Who can get in, and the code they join with." },
   { id: "advisor", title: "Advisor", desc: "What the Advisor watches for, and its alerts for you to answer." },
-  { id: "billing", title: "Billing", desc: "Your FieldNDesk subscription and plan." },
+  { id: "billing", title: "Subscription & Billing", desc: "Your FieldNDesk plan, trial, and payment." },
   { id: "data", title: "Data & sync", desc: "Offline captures waiting to sync, conflicts, and connected services." },
   { id: "help", title: "Help", desc: "How FieldNDesk works, in plain words." },
 ];
@@ -916,12 +916,12 @@ function BillingSection() {
     }
   };
 
-  if (billing.loading) return <p className="muted text-sm">Loading billing…</p>;
+  if (billing.loading) return <p className="muted text-sm">Loading subscription & billing…</p>;
   if (billing.error || !billing.data) {
     return (
       <Card>
         <p className="error text-sm">
-          Billing didn&apos;t load — the subscription service may not be set up yet.
+          Subscription &amp; Billing didn&apos;t load — the subscription service may not be set up yet.
         </p>
         <div className="mt-2">
           <GhostBtn onClick={() => void billing.reload()}>Try again</GhostBtn>
@@ -964,8 +964,7 @@ function BillingSection() {
       </p>
       {b.hasSubscription && b.status === "past_due" && (
         <p className="mt-1 text-xs" role="alert">
-          Your last subscription payment didn&apos;t go through. Tap Manage
-          billing below and update your card
+          Your last subscription payment didn&apos;t go through. Tap Manage subscription &amp; billing below and update your card
           {b.paidThrough
             ? ` — your full-plan access runs until ${b.paidThrough.slice(0, 10)}, then your account returns to the free plan (4 jobs a month) until the payment goes through.`
             : " to keep the full plan; otherwise your account returns to the free plan (4 jobs a month)."}
@@ -978,7 +977,7 @@ function BillingSection() {
           {b.currentPeriodEnd
             ? ` — you keep full-plan access until ${b.currentPeriodEnd.slice(0, 10)}, and you won't be charged again.`
             : " — you keep full-plan access until the period you paid for ends, and you won't be charged again."}
-          {" "}Changed your mind? Tap Manage billing to undo the cancellation
+          {" "}Changed your mind? Tap Manage subscription &amp; billing to undo the cancellation
           before that date. After it, you&apos;re on the free plan (4 jobs a
           month) and your records stay saved and exportable.
         </p>
@@ -991,7 +990,7 @@ function BillingSection() {
           full plan back on.
         </p>
       )}
-      {b.inTrial && !b.hasSubscription && b.paymentsOpen && (
+      {b.inTrial && !b.hasSubscription && (
         <p className="mt-1 text-xs" role="status">
           Subscribe now and your remaining free trial still runs first — your card is
           saved today, and the first charge happens after your trial ends
@@ -1030,31 +1029,50 @@ function BillingSection() {
         </p>
       )}
       <ErrBox error={error} />
-      {!b.hasSubscription && !b.paymentsOpen && (
-        <p className="mt-2 text-sm" role="status">
-          Online payment setup is finishing
-          {b.inTrial && b.trialEndsAt
-            ? ` — your free trial runs until ${b.trialEndsAt.slice(0, 10)}, no card needed yet.`
-            : " — no card is needed yet."}{" "}
-          We&apos;ll email you when subscribing opens.
-        </p>
-      )}
-      <div className="mt-2 row-wrap">
-        {!b.hasSubscription && b.paymentsOpen ? (
-          <>
-            <PrimaryBtn ariaLabel="Start monthly subscription" disabled={busy || !b.plans.monthly} onClick={() => void go(() => startSubscriptionCheckout({ plan: "monthly" }))}>
-              {busy ? "Opening…" : "Monthly — $49.99/mo"}
+      {/* Plan choices always show (Rob, Jan 1, 2027): a subscription
+          page has Subscribe buttons even while online payment setup
+          is finishing. Tapping one then shows the plain honest
+          message from the server in-page — no dead page, no fake
+          success, trial unaffected. */}
+      {!b.hasSubscription ? (
+        <>
+          <p className="mt-3 text-sm" style={{ fontWeight: 700, marginBottom: 0 }}>
+            Choose your plan
+          </p>
+          <p className="mt-1 text-xs muted">
+            Free plan: 4 jobs a month. Paid plan: unlimited jobs and
+            unlimited field seats — same price however big the crew gets.
+          </p>
+          <div className="mt-2 row-wrap">
+            <PrimaryBtn ariaLabel="Subscribe monthly, $49.99 a month" disabled={busy} onClick={() => void go(() => startSubscriptionCheckout({ plan: "monthly" }))}>
+              {busy ? "Opening…" : "Subscribe monthly — $49.99/mo"}
             </PrimaryBtn>
-            <PrimaryBtn ariaLabel="Start annual subscription" disabled={busy || !b.plans.annual} onClick={() => void go(() => startSubscriptionCheckout({ plan: "annual" }))}>
-              {busy ? "Opening…" : "Annual — $499/yr"}
+            <PrimaryBtn ariaLabel="Subscribe annual, $499 a year" disabled={busy} onClick={() => void go(() => startSubscriptionCheckout({ plan: "annual" }))}>
+              {busy ? "Opening…" : "Subscribe annual — $499/yr"}
             </PrimaryBtn>
-          </>
-        ) : b.hasSubscription ? (
-          <PrimaryBtn ariaLabel="Manage billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>
-            {busy ? "Opening…" : "Manage billing"}
+          </div>
+          <p className="mt-1 text-xs muted">
+            {b.inTrial
+              ? "Your card is saved today and the first charge happens after your free trial ends. Cancel anytime — access runs to the end of the period you paid for, and your data stays readable and exportable."
+              : "Cancel anytime — access runs to the end of the period you paid for, and your data stays readable and exportable."}
+          </p>
+          {!b.paymentsOpen && (
+            <p className="mt-2 text-sm" role="status">
+              Online payment setup is finishing
+              {b.inTrial && b.trialEndsAt
+                ? ` — your free trial runs until ${b.trialEndsAt.slice(0, 10)}, no card needed yet.`
+                : " — no card is needed yet."}{" "}
+              We&apos;ll email you when subscribing opens.
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="mt-2 row-wrap">
+          <PrimaryBtn ariaLabel="Manage subscription and billing" disabled={busy} onClick={() => void go(() => openBillingPortal())}>
+            {busy ? "Opening…" : "Manage subscription & billing"}
           </PrimaryBtn>
-        ) : null}
-      </div>
+        </div>
+      )}
 
     </Card>
   );

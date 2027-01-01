@@ -28,14 +28,14 @@ const TOPICS: Topic[] = [
     label: "Free plan — 4 jobs",
     keywords: ["free", "4 jobs", "limit", "jobs a month", "job limit"],
     answer:
-      "The free plan covers 4 jobs a month, every month, no card needed. When you hit the limit you can start two months free (your choice, in Setup → Billing) or subscribe for unlimited jobs.",
+      "The free plan covers 4 jobs a month, every month, no card needed. When you hit the limit you can start two months free (your choice, in Setup → Subscription & Billing) or subscribe for unlimited jobs.",
   },
   {
     id: "trial",
     label: "Two months free",
     keywords: ["trial", "two months", "2 months", "free months"],
     answer:
-      "The two free months are your choice — start them anytime in Setup → Billing, no card required. You get the full plan with no job limit. When the two months end, if you haven't subscribed you're back on the free plan automatically. Nothing is charged and nothing is deleted.",
+      "The two free months are your choice — start them anytime in Setup → Subscription & Billing, no card required. You get the full plan with no job limit. When the two months end, if you haven't subscribed you're back on the free plan automatically. Nothing is charged and nothing is deleted.",
   },
   {
     id: "pricing",
@@ -49,7 +49,7 @@ const TOPICS: Topic[] = [
     label: "Office vs field",
     keywords: ["office", "field", "role", "money", "see everything", "crew see"],
     answer:
-      "Office sees everything: quotes, invoices, payments, the price book, and the money. Field sees their assigned jobs plus unassigned crew jobs — photos, notes, costs — never a job assigned to someone else, and never money. The owner is office automatically; teammates join as field and the office can promote them in Setup → Team.",
+      "Office sees everything: quotes, invoices, payments, the price book, and the money. Field sees only their own jobs — photos, notes, costs — and never sees money. The owner is office automatically; teammates join as field and the office can promote them in Setup → Team.",
   },
   {
     id: "invite",
@@ -70,7 +70,7 @@ const TOPICS: Topic[] = [
     label: "Billing & cancelling",
     keywords: ["billing", "cancel", "card", "charge", "subscription", "refund", "pay"],
     answer:
-      "No card is asked for until you choose to pay. Subscribing happens in Setup → Billing and billing is automatic after that. Cancelling ends the paid plan at the end of the period you paid for; your data stays readable and exportable either way.",
+      "No card is asked for until you choose to pay. Subscribing happens in Setup → Subscription & Billing and billing is automatic after that. Cancelling ends the paid plan at the end of the period you paid for; your data stays readable and exportable either way.",
   },
 ];
 

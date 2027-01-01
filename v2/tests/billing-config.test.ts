@@ -58,3 +58,19 @@ test("checkout configured only with test secret key + price id", () => {
     process.env = saved;
   }
 });
+
+// Rob, Jan 1, 2027: a subscription page has Subscribe buttons even
+// while payment setup is finishing, and the page is named
+// "Subscription & Billing" everywhere user-facing.
+test("billing page always shows subscribe buttons, named Subscription & Billing", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = join(process.cwd());
+  const setup = readFileSync(join(root, "components/setup.tsx"), "utf8");
+  const shell = readFileSync(join(root, "components/shell.tsx"), "utf8");
+  assert.match(setup, /Subscribe monthly — \$49\.99\/mo/);
+  assert.match(setup, /Subscribe annual — \$499\/yr/);
+  assert.doesNotMatch(setup, /!b\.hasSubscription && b\.paymentsOpen \?/);
+  assert.match(setup, /title: "Subscription & Billing"/);
+  assert.match(shell, /Subscription &amp; Billing/);
+});

@@ -1,5 +1,5 @@
 // Equal-weight trial choice cards (Rob approved, Dec 26, 2026).
-// Shared by onboarding's final step and Setup → Billing so the two
+// Shared by onboarding's final step and Setup → Subscription & Billing so the two
 // can never drift: same size, same border, same copy shape — the
 // trial is a decision the owner makes, not a gold button they tap
 // past. Copy lives in lib/trial-choice.ts (unit-tested there).
