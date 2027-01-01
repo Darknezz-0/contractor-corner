@@ -137,6 +137,43 @@ function ShellInner({
     };
   }, [pathname]);
 
+  const menu = menuOpen && pathname !== "/admin" ? (
+      
+        <nav id="cc-main-menu" aria-label="Main menu" className={isSolo ? "cc-menu cc-menu-solo" : "cc-menu"}>
+          {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
+            <Link
+              key={t.href}
+              href={t.href}
+              aria-current={t.match(pathname) ? "page" : undefined}
+              className="cc-menu-item"
+              onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
+            >
+              {t.label}
+            </Link>
+          ))}
+          {role === "office" && (
+            <Link href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              Subscription &amp; Billing
+            </Link>
+          )}
+          <Link href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+            Help &amp; support
+          </Link>
+          {isPlatformAdmin && (
+            <Link href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
+              Platform Admin
+            </Link>
+          )}
+          <button
+            type="button"
+            className="cc-menu-item"
+            onClick={() => { setMenuOpen(false); void signOut(); }}
+          >
+            Sign out
+          </button>
+        </nav>
+        ) : null;
+
   return (
     <div ref={rootRef} id="cc-app-root" className="cc-root">
       <a href="#cc-main" className="skip-link">Skip to main content</a>
@@ -167,7 +204,7 @@ function ShellInner({
             </button>
           )}
           <ThemeToggle />
-          {pathname !== "/admin" && (
+          {pathname !== "/admin" && !isSolo && (
             <button
               type="button"
               className="cc-menu-btn"
@@ -180,42 +217,9 @@ function ShellInner({
             </button>
           )}
         </div>
-        {menuOpen && pathname !== "/admin" && (
-          <nav id="cc-main-menu" aria-label="Main menu" className={isSolo ? "cc-menu cc-menu-solo" : "cc-menu"}>
-            {TABS.filter((t) => (role === "office" || !t.officeOnly) && (!t.feature || features?.[t.feature] !== false)).map((t) => (
-              <Link
-                key={t.href}
-                href={t.href}
-                aria-current={t.match(pathname) ? "page" : undefined}
-                className="cc-menu-item"
-                onClick={() => { setMenuOpen(false); scrollPageToTop(rootRef.current); }}
-              >
-                {t.label}
-              </Link>
-            ))}
-            {role === "office" && (
-              <Link href="/setup/billing" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
-                Subscription &amp; Billing
-              </Link>
-            )}
-            <Link href="/setup/help" className="cc-menu-item" aria-current={pathname === "/setup/help" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
-              Help &amp; support
-            </Link>
-            {isPlatformAdmin && (
-              <Link href="/admin" className="cc-menu-item" onClick={() => setMenuOpen(false)}>
-                Platform Admin
-              </Link>
-            )}
-            <button
-              type="button"
-              className="cc-menu-item"
-              onClick={() => { setMenuOpen(false); void signOut(); }}
-            >
-              Sign out
-            </button>
-          </nav>
-        )}
+        {!isSolo && menu}
       </header>
+      {isSolo && menu}
 
       {showTrialBanner && note && (
         <div className="trial-banner" role="note">
