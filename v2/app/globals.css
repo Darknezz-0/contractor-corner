@@ -354,6 +354,15 @@ img { max-width: 100%; }
   padding: 0.65rem 0.85rem;
 }
 .input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.45); }
+/* Capture box (Rob, Jan 1): must read as "type here", not description text. */
+.capture-input {
+  border: 3px solid var(--focus);
+  background: var(--bg);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
+  font-size: 1.05rem;
+}
+.capture-input::placeholder { font-style: italic; opacity: 0.75; }
+.capture-label { font-weight: 700; color: var(--text); }
 .label { display: block; margin-bottom: 0.35rem; font-size: 0.9375rem; font-weight: 500; color: var(--dim); }
 .form-stack > * + * { margin-top: 0.75rem; }
 .form-stack > .btn-accent { display: block; width: 100%; }

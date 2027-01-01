@@ -854,22 +854,22 @@ function QuoteSection({
         <p className="mt-1 text-sm muted">
           Add photos of the work, tap the mic and walk the job out loud: what needs
           doing, sizes, materials, roughly how long. One tap drafts the estimate items
-          from the photos and your words, and Advisor asks a couple of questions about
+          from the photos and your words, and Advisor asks a couple of questions about{" "}
           {solo ? "anything it can't verify. You check the prices before anything goes out." : "anything it can't verify. The office checks and prices them."}
         </p>
-        <label className="label" htmlFor="estimate-capture-note">
-          The work, in your words
+        <label className="label capture-label" htmlFor="estimate-capture-note">
+          ✏️ Type here — the work, in your words
         </label>
         <textarea
           id="estimate-capture-note"
-          className="input"
+          className="input capture-input"
           rows={4}
           value={captureText}
           onChange={(e) => {
             setCaptureText(e.target.value);
             captureTextRef.current = e.target.value;
           }}
-          placeholder="Replace the bathroom fan, about two hours. Fan unit was $89, vent kit $24. Also patch the drywall around it, roughly 2 by 2 feet."
+          placeholder="Example: Replace the bathroom fan, about two hours. Fan unit was $89, vent kit $24. Also patch the drywall around it, roughly 2 by 2 feet."
         />
         <div className="mt-2 row-wrap">
           <MicButton

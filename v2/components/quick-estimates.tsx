@@ -88,14 +88,9 @@ export function QuickEstimatesView() {
             No open quick estimates
           </p>
           <p className="mt-1 text-sm muted">
-            Start with a photo or just talk through the work. Add the customer
-            later, when they say yes.
+            Tap “+ New quick estimate” and start with a photo or just talk through
+            the work. Add the customer later, when they say yes.
           </p>
-          <div className="mt-3">
-            <PrimaryBtn onClick={() => void start()} disabled={busy}>
-              {busy ? "Starting…" : "+ New quick estimate"}
-            </PrimaryBtn>
-          </div>
         </Card>
       ) : (
         <ul className="list">
@@ -437,11 +432,11 @@ export function QuickEstimateDetail({ id }: { id: number }) {
             )}
             <div className="mt-3 form-stack">
               <label className="label" htmlFor="qe-note">
-                Talk or type the work
+                ✏️ Type here — talk or type the work
               </label>
               <textarea
                 id="qe-note"
-                className="input"
+                className="input capture-input"
                 rows={3}
                 maxLength={5000}
                 value={note}
@@ -449,7 +444,7 @@ export function QuickEstimateDetail({ id }: { id: number }) {
                   setNote(e.target.value);
                   noteRef.current = e.target.value;
                 }}
-                placeholder="Replace the bathroom fan, two hours labor at 95 an hour, fan unit 140…"
+                placeholder="Example: Replace the bathroom fan, two hours labor at 95 an hour, fan unit 140…"
               />
               <div className="row-wrap">
                 <MicButton
