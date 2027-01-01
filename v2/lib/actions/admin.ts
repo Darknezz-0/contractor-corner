@@ -374,3 +374,49 @@ export async function adminRefundSubscription(
     throw e;
   }
 }
+
+const grantFreeTimeRequest = z.object({
+  workspaceId: z.number().int().positive(),
+  days: z.union([z.literal(30), z.literal(60), z.literal(90)]),
+});
+
+/**
+ * Grant free trial time (Rob, Jan 1, 2027): extend a business's free
+ * trial by 30/60/90 days from whichever is later — today or its
+ * current trial end — so wasted trial time can be given back and
+ * Rob can hand out free time. Admin-only, audit-logged. Does not
+ * touch a paid subscription.
+ */
+export async function adminGrantFreeTime(input: z.infer<typeof grantFreeTimeRequest>) {
+  const adminEmail = await requireAdmin();
+  const args = grantFreeTimeRequest.parse(input);
+  const db = adminDb();
+  const { data: ws, error: readError } = await db
+    .from("workspaces")
+    .select("id, business_name, trial_started_at, trial_ends_at, subscription_status")
+    .eq("id", args.workspaceId)
+    .single();
+  if (readError || !ws) throw new Error("Business not found.");
+  if (ws.subscription_status === "active") {
+    throw new Error("That business is already subscribed — free time would not change anything.");
+  }
+  const now = Date.now();
+  const currentEnd = ws.trial_ends_at ? new Date(ws.trial_ends_at as string).getTime() : 0;
+  const base = Math.max(now, currentEnd);
+  const ends = new Date(base + args.days * 86_400_000);
+  const { error } = await db
+    .from("workspaces")
+    .update({
+      trial_started_at: ws.trial_started_at ?? new Date(now).toISOString(),
+      trial_ends_at: ends.toISOString(),
+    })
+    .eq("id", args.workspaceId);
+  if (error) throw new Error(`Couldn't grant free time: ${error.message}`);
+  await audit(
+    adminEmail,
+    "grant_free_time",
+    `${ws.business_name ?? "business"} #${args.workspaceId}`,
+    `+${args.days} days, trial now ends ${ends.toISOString().slice(0, 10)}`,
+  );
+  return { trialEndsAt: ends.toISOString(), days: args.days };
+}

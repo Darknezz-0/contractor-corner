@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { adminLoginHelp, adminRefundSubscription, getActivationFunnel, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
+import { adminGrantFreeTime, adminLoginHelp, adminRefundSubscription, getActivationFunnel, getAdminOverview, getAdminTickets, getSystemLogs, updateAdminTicket } from "@/lib/actions/admin";
 import { buildFunnel } from "@/lib/funnel";
 import { SYSTEM_EVENT_TYPES } from "@/lib/system-log-core";
 import { Card, ErrBox, PrimaryBtn, Section } from "@/components/ui";
@@ -86,7 +86,7 @@ export function AdminView() {
   const t = data.totals;
   const pages = Math.max(1, Math.ceil(data.filteredTotal / data.pageSize));
 
-  const businessCard = (b: Overview["businesses"][number]) => (
+  const businessCard = (b: Overview["businesses"][number], showGrant = false) => (
     <Card key={b.id}>
       <p className="text-sm" style={{ margin: 0 }}>
         <strong>{b.businessName || "(unnamed)"}</strong> #{b.id}
@@ -104,6 +104,27 @@ export function AdminView() {
               : b.inTrial ? `free trial until ${b.trialEndsAt?.slice(0, 10)}` : "free plan"}
         {b.createdAt ? ` · joined ${b.createdAt.slice(0, 10)}` : ""}
       </p>
+      {showGrant && b.subscriptionStatus !== "active" && (
+        <div className="mt-2 row-wrap" style={{ gap: "0.5rem", alignItems: "center" }}>
+          <span className="text-xs muted">Give free time:</span>
+          {[30, 60, 90].map((days) => (
+            <button key={days} type="button" className="btn-ghost"
+              style={{ padding: "0.5rem 0.9rem", borderRadius: 8 }}
+              onClick={() => {
+                if (!window.confirm(`Give ${b.businessName || "this business"} ${days} more free days?`)) return;
+                void adminGrantFreeTime({ workspaceId: b.id, days: days as 30 | 60 | 90 })
+                  .then((r) => {
+                    window.alert(`Done — free trial now runs until ${r.trialEndsAt.slice(0, 10)}.`);
+                    return getAdminOverview(page, search);
+                  })
+                  .then(setData)
+                  .catch((e) => window.alert(errText(e)));
+              }}>
+              +{days} days
+            </button>
+          ))}
+        </div>
+      )}
     </Card>
   );
 
@@ -221,7 +242,7 @@ export function AdminView() {
             : planFilter === "subscribed" ? b.subscriptionStatus === "active"
             : planFilter === "trial" ? b.inTrial
             : b.subscriptionStatus !== "active" && !b.inTrial,
-          ).map(businessCard)}
+          ).map((b) => businessCard(b, tab === "Billing / Trials"))}
           {data.businesses.length === 0 && (
             <Card><p className="text-sm" style={{ margin: 0 }}>No businesses match.</p></Card>
           )}
