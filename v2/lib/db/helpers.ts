@@ -346,8 +346,9 @@ export async function applyVoiceNote(
   jobId: number,
   transcript: string,
   memberName: string,
+  draftItems = true,
 ) {
-  return applyVoiceNoteToTarget(sess, { jobId }, transcript, memberName);
+  return applyVoiceNoteToTarget(sess, { jobId }, transcript, memberName, draftItems);
 }
 
 export async function applyVoiceNoteToTarget(
@@ -355,6 +356,7 @@ export async function applyVoiceNoteToTarget(
   target: EstimateTarget,
   transcript: string,
   memberName: string,
+  draftItems = true,
 ): Promise<{
   voiceNoteId: number;
   draftsCreated: number;
@@ -377,6 +379,11 @@ export async function applyVoiceNoteToTarget(
   const noteRow = inserted as { id: number };
   if (target.jobId != null) {
     await logEvent(sess, target.jobId, "note_added", "Field note added");
+  }
+  if (!draftItems) {
+    // Job update (Rob/Claude/Zero, Jan 1, 2027): a site update saves
+    // the note only. It never drafts money lines on its own.
+    return { voiceNoteId: noteRow.id, draftsCreated: 0, aiNote: null, questions: [], visibleInPhoto: [], cannotVerify: [], photosUsed: 0 };
   }
   let draftsCreated = 0;
   let aiNote: string | null = null;

@@ -23,7 +23,7 @@ test("jobs list is not estimate-gated", () => {
 
 test("job detail exposes actions, duplicate and estimate reset", () => {
   const src = readFileSync(new URL("../components/job-detail.tsx", import.meta.url), "utf8");
-  for (const label of ["Job actions", "Duplicate job", "Archive", "Delete…", "Changed your mind?", "Reset estimate", "Job status"]) {
+  for (const label of ["Job actions", "Duplicate job", "Archive", "Delete…", "Changed your mind?", "Reset estimate", "Next step"]) {
     assert.ok(src.includes(label), label);
   }
   const jobs = readFileSync(new URL("../lib/actions/jobs.ts", import.meta.url), "utf8");

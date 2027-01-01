@@ -210,6 +210,7 @@ export async function pushCaptures(input: z.infer<typeof pushCapturesRequest>) {
             jobId,
             String(p.transcript ?? ""),
             String(p.memberName ?? "") || sess.actorName,
+            p.draftItems !== false,
           );
         } else if (cap.kind === "cost") {
           const kind = String(p.kind ?? "material");

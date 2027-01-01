@@ -226,6 +226,7 @@ const addVoiceNoteRequest = z.object({
   jobId: z.number().int(),
   transcript: z.string().min(1).max(5000),
   memberName: z.string().max(80),
+  draftItems: z.boolean().optional(),
 });
 
 /**
@@ -242,6 +243,7 @@ export async function addVoiceNote(input: z.infer<typeof addVoiceNoteRequest>) {
     args.jobId,
     args.transcript.trim(),
     args.memberName.trim() || sess.actorName,
+    args.draftItems ?? true,
   );
 }
 

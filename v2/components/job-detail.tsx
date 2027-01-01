@@ -292,7 +292,7 @@ export function JobDetail({
     { id: "overview", label: "Overview" },
     { id: "estimate", label: "Estimate" },
     { id: "photos", label: "Photos" },
-    { id: "notes", label: "Notes" },
+    { id: "notes", label: "Updates" },
     { id: "costs", label: "Costs" },
     ...(role === "office"
       ? [
@@ -360,29 +360,60 @@ export function JobDetail({
           estimate/dictate buttons up here. The jump nav above reaches
           either section in one tap. */}
       <Card className="card-accent-border">
-        <p className="section-title" style={{ fontSize: "1rem" }}>{solo ? "Next step" : "Job status"} — {STATUS_LABEL[j.status]}</p>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Next step — {STATUS_LABEL[j.status]}</p>
         <p className="mt-1 text-sm" style={{ margin: "0.125rem 0 0" }}>{nextStepHint(d, role, solo)}</p>
-        {!j.archived && j.allowedNext.length > 0 && (
-          <div className="mt-3 row-wrap">
-            {j.allowedNext.map((next) => (
-              <PrimaryBtn
-                key={next}
-                ariaLabel={`Move job to ${STATUS_LABEL[next]}`}
-                disabled={statusBusy}
-                onClick={() => void moveStatus(next)}
-              >
-                → {STATUS_LABEL[next]}
+        {!j.archived && (() => {
+          const draftCount = d.lineItems.filter((i) => i.status === "draft").length;
+          const approvedCount = d.lineItems.filter((i) => i.status === "approved").length;
+          const primary =
+            draftCount > 0
+              ? { label: `Review ${draftCount} draft line${draftCount === 1 ? "" : "s"}`, go: () => jumpTo("estimate") }
+              : j.status === "lead" && approvedCount === 0
+                ? { label: "Describe the job", go: () => { jumpTo("estimate"); setTimeout(() => document.getElementById("estimate-capture-note")?.focus({ preventScroll: true }), 350); } }
+                : j.status === "lead" && approvedCount > 0
+                  ? { label: solo ? "Review & send estimate" : "Send estimate", go: () => jumpTo("estimate") }
+                  : j.status === "in_progress"
+                    ? { label: "Add job update", go: () => jumpTo(solo ? "photos" : "notes") }
+                    : j.status === "done" && role === "office"
+                      ? { label: "Create invoice", go: () => jumpTo("invoices") }
+                      : j.status === "invoiced" && role === "office"
+                        ? { label: "Record payment", go: () => jumpTo("invoices") }
+                        : null;
+          return primary ? (
+            <div className="mt-3">
+              <PrimaryBtn ariaLabel={primary.label} onClick={primary.go}>
+                👉 {primary.label}
               </PrimaryBtn>
-            ))}
-          </div>
+            </div>
+          ) : j.status === "quoted" ? (
+            <p className="mt-2 text-sm muted">Waiting on the customer — nothing you have to do right now.</p>
+          ) : null;
+        })()}
+        {!j.archived && j.allowedNext.length > 0 && (
+          <details className="mt-3">
+            <summary className="text-sm muted" style={{ cursor: "pointer" }}>
+              Change status by hand
+            </summary>
+            <div className="mt-2 row-wrap">
+              {j.allowedNext.map((next) => (
+                <GhostBtn
+                  key={next}
+                  ariaLabel={`Move job to ${STATUS_LABEL[next]}`}
+                  disabled={statusBusy}
+                  onClick={() => void moveStatus(next)}
+                >
+                  → {STATUS_LABEL[next]}
+                </GhostBtn>
+              ))}
+            </div>
+            <p className="mt-2 text-xs muted">
+              Status usually moves on its own as you work. Use this only to fix a mistake or cancel.
+            </p>
+          </details>
         )}
-        <p className="mt-2 text-xs muted">
-          Jobs usually move lead → quoted → scheduled → in progress → done → invoiced → paid,
-          but mistakes happen: you can also step back or cancel from here. Nothing is locked in.
-        </p>
       </Card>
 
-      {role === "office" && <JobValueCard data={d} role={role} />}
+      {role === "office" && (d.lineItems.some((i) => i.status === "approved") || d.invoices.length > 0) && <JobValueCard data={d} role={role} />}
 
       {/* Solo order (Rob, Dec 31, 2026): Estimate → Photos & notes →
           Invoice & payment → Customer → History, extras after.
@@ -393,9 +424,7 @@ export function JobDetail({
         order={solo ? 1 : undefined}
         title="Estimate"
         summary={
-          role === "office"
-            ? `${money(d.totals.quoteCents)} · ${count(d.lineItems.length, "item", "items")}`
-            : count(d.lineItems.length, "item", "items")
+          `${count(d.lineItems.filter((i) => i.status === "draft").length, "draft", "drafts")} · ${count(d.lineItems.filter((i) => i.status === "approved").length, "approved", "approved")}${role === "office" ? ` · ${money(d.totals.quoteCents)}` : ""}`
         }
         open={isOpen("estimate", true)}
         onToggle={(open) => setSectionOpen("estimate", open)}
@@ -430,7 +459,7 @@ export function JobDetail({
       {!solo && (
         <JobSection
           id="notes"
-          title="Field notes"
+          title="Job updates"
           summary={count(d.voiceNotes.length, "note", "notes")}
           open={isOpen("notes", true)}
           onToggle={(open) => setSectionOpen("notes", open)}
@@ -725,10 +754,14 @@ function QuoteSection({
         setCannotVerify(r.cannotVerify ?? []);
         setNotice(
           r.aiNote ??
-            solo
-              ? `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — check these prices below before sending. Photo lines are marked unverified.`
-              : `${r.draftsCreated} draft item${r.draftsCreated === 1 ? "" : "s"} created${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — office checks and prices them below. Photo lines are marked unverified.`,
+            ((r.questions ?? []).length > 0 && r.draftsCreated === 0
+              ? `Got it. Advisor needs ${(r.questions ?? []).length} answer${(r.questions ?? []).length === 1 ? "" : "s"} before pricing this — answer below, then re-draft.`
+              : `${r.draftsCreated} draft line${r.draftsCreated === 1 ? "" : "s"} drafted${r.photosUsed > 0 ? ` using ${r.photosUsed} job photo${r.photosUsed === 1 ? "" : "s"}` : ""} — ${solo ? "check these prices" : "office checks and prices them"} below before sending. Photo lines are marked unverified.`),
         );
+        setTimeout(() => {
+          document.getElementById((r.questions ?? []).length > 0 ? "advisor-questions" : "draft-review")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 400);
       } else {
         await capture("voice_note", { jobId, transcript, memberName });
         setNotice(
@@ -850,7 +883,7 @@ function QuoteSection({
       <ErrBox error={error} />
       {notice && <p className="notice" role="status" style={{ marginBottom: "0.5rem" }}>{notice}</p>}
       <Card className="card-accent-border">
-        <p className="section-title" style={{ fontSize: "1rem" }}>Talk it through — Advisor drafts the items</p>
+        <p className="section-title" style={{ fontSize: "1rem" }}>Describe the job — Advisor drafts the estimate</p>
         <p className="mt-1 text-sm muted">
           Add photos of the work, tap the mic and walk the job out loud: what needs
           doing, sizes, materials, roughly how long. One tap drafts the estimate items
@@ -886,9 +919,15 @@ function QuoteSection({
               }
             }}
           />
-          <PrimaryBtn ariaLabel="Draft estimate items from this note" disabled={captureBusy} onClick={() => void draftFromCapture()}>
-            {captureBusy ? "Drafting…" : readyToDraft ? "👉 Draft estimate items" : "Draft estimate items"}
-          </PrimaryBtn>
+          {(captureText.trim() || data.photos.length > 0 || readyToDraft) ? (
+            <PrimaryBtn ariaLabel="Draft estimate items from this note" disabled={captureBusy} onClick={() => void draftFromCapture()}>
+              {captureBusy ? "Drafting…" : "👉 Draft estimate items"}
+            </PrimaryBtn>
+          ) : (
+            <span className="text-sm muted" style={{ alignSelf: "center" }}>
+              Talk, type, or add photos first — then the draft button appears here.
+            </span>
+          )}
           <GhostBtn ariaLabel="Add job photos to the estimate" disabled={photoBusy} onClick={() => captureFileRef.current?.click()}>
             {photoBusy ? "Saving photos…" : "📷 Add photos"}
           </GhostBtn>
@@ -910,7 +949,8 @@ function QuoteSection({
       </Card>
       {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0) && (
         <Card className="card-accent-border">
-          <p className="section-title" style={{ fontSize: "1rem" }}>Advisor photo check</p>
+          <div id="advisor-questions" />
+          <p className="section-title" style={{ fontSize: "1rem" }}>Answer these first — then Advisor can price it</p>
           {visibleInPhoto.length > 0 && (
             <p className="text-sm"><strong>Visible in photo:</strong> {visibleInPhoto.join("; ")}</p>
           )}
@@ -933,15 +973,19 @@ function QuoteSection({
           ))}
           {advisorQuestions.length > 0 && (
             <div className="mt-2">
-              <PrimaryBtn ariaLabel="Re-draft estimate with answers" disabled={captureBusy} onClick={() => void redraftWithAnswers()}>
-                {captureBusy ? "Drafting…" : "Re-draft with answers"}
-              </PrimaryBtn>
+              {advisorAnswers.some((a) => a.trim()) ? (
+                <PrimaryBtn ariaLabel="Re-draft estimate with answers" disabled={captureBusy} onClick={() => void redraftWithAnswers()}>
+                  {captureBusy ? "Drafting…" : "👉 Re-draft with answers"}
+                </PrimaryBtn>
+              ) : (
+                <p className="text-sm muted" style={{ margin: 0 }}>Answer at least one, then the re-draft button appears here.</p>
+              )}
             </div>
           )}
         </Card>
       )}
       {drafts.length > 0 && (
-        <div className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
+        <div id="draft-review" className="card card-accent-border" style={{ marginBottom: "0.75rem" }}>
           <p className="section-title" style={{ fontSize: "1rem" }}>{solo ? "Check these prices" : "Draft items — office review"}</p>
           <p className="text-xs muted">
             {solo
@@ -1630,11 +1674,11 @@ function VoiceSection({
     setBusy(true);
     setError(null);
     setNote(null);
-    await capture("voice_note", { jobId, transcript, memberName });
+    await capture("voice_note", { jobId, transcript, memberName, draftItems: false });
     setText("");
     textRef.current = "";
     setNote(
-      "✓ Note saved. When it syncs, the Advisor pulls out draft line items for the office to approve — nothing is priced or sent without a human check.",
+      "✓ Update saved. It does not change the estimate — extra work goes through Describe the job in the Estimate section.",
     );
     busyRef.current = false;
     setBusy(false);
@@ -1642,10 +1686,10 @@ function VoiceSection({
   };
 
   return (
-    <Section title="Field notes">
+    <Section title="Job updates">
       <Card>
         <label className="label" htmlFor="voice-note">
-          What happened on site? (tap the mic, talk, tap stop — it saves itself. Or type.)
+          Job update — what happened on site? This does not change the estimate.
         </label>
         <textarea
           id="voice-note"
@@ -1656,7 +1700,7 @@ function VoiceSection({
             setText(e.target.value);
             textRef.current = e.target.value;
           }}
-          placeholder="Took two and a half hours. Replaced the bathroom fan, $89 at Home Depot, plus a vent kit for $24. Customer also wants the porch light looked at next visit."
+          placeholder="Example only — not saved: Arrived 9am, replaced the fan, customer asked about the porch light next visit."
         />
         <div className="mt-2 row-wrap">
           <MicButton
@@ -1671,8 +1715,8 @@ function VoiceSection({
               if (manual && textRef.current.trim()) void save();
             }}
           />
-          <PrimaryBtn ariaLabel="Save voice note" disabled={busy} onClick={() => void save()}>
-            {busy ? "Saving…" : "Save note → draft items"}
+          <PrimaryBtn ariaLabel="Save job update" disabled={busy} onClick={() => void save()}>
+            {busy ? "Saving…" : "Save update"}
           </PrimaryBtn>
         </div>
         {note && <p className="notice" role="status">{note}</p>}
