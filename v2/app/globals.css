@@ -33,7 +33,7 @@
   --green: #4cc38a;
   --warn: #f5c04e;
   --radius: 12px;
-  --header-bg: rgba(5, 5, 5, 0.94);
+  --header-bg: #050505;
   --glow-1: rgba(201, 162, 39, 0.14);
   --glow-2: rgba(201, 162, 39, 0.09);
   --metal-1: #ffffff;
@@ -78,7 +78,7 @@
   --red: #a61c14;
   --green: #0f5c36;
   --warn: #7a4d00;
-  --header-bg: rgba(247, 243, 232, 0.96);
+  --header-bg: #f7f3e8;
   --glow-1: rgba(201, 162, 39, 0.18);
   --glow-2: rgba(201, 162, 39, 0.12);
   --metal-1: #1a160b;
