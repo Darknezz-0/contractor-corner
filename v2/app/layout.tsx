@@ -5,6 +5,7 @@ import { CookieConsentBanner } from "@/components/cookie-consent";
 import { OfflineBanner } from "@/components/offline-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TinkerPublic } from "@/components/tinker-public";
+import { LaunchSplash } from "@/components/launch-splash";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* Google Analytics loads inside CookieConsentBanner, only
             after the visitor accepts analytics cookies. */}
+        <LaunchSplash />
         <StaleGuard />
         <OfflineBanner />
         {children}

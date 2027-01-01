@@ -898,3 +898,58 @@ button:active, [role="button"]:active { -webkit-tap-highlight-color: transparent
   .theme-toggle { padding: 0.4rem 0.45rem; }
   .funnel-pct { white-space: normal; }
 }
+
+/* Launch splash: stacked Field / N / Desk boom-in (Rob, Jan 1). */
+.launch-splash {
+  position: fixed; inset: 0; z-index: 100;
+  background: #050505;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity 0.4s ease;
+}
+.launch-splash-leaving { opacity: 0; pointer-events: none; }
+.launch-stack {
+  display: flex; flex-direction: column; align-items: center;
+  font-family: var(--font-display); font-weight: 800; line-height: 0.95;
+  color: #ffffff; text-align: center;
+}
+.launch-word { display: block; opacity: 0; }
+.launch-field { font-size: clamp(3rem, 16vw, 5.5rem); animation: launch-boom-left 0.45s cubic-bezier(0.2, 1.6, 0.3, 1) 0.05s forwards; }
+.launch-n {
+  font-size: clamp(4.5rem, 24vw, 8rem); color: var(--accent-bright, #e3b93c);
+  animation: launch-boom-drop 0.45s cubic-bezier(0.2, 1.6, 0.3, 1) 0.4s forwards;
+  text-shadow: 0 0 32px rgba(227, 185, 60, 0.45);
+}
+.launch-desk { font-size: clamp(3rem, 16vw, 5.5rem); animation: launch-boom-right 0.45s cubic-bezier(0.2, 1.6, 0.3, 1) 0.75s forwards; }
+.launch-line {
+  display: block; height: 4px; width: 0; margin-top: 1rem; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent-bright, #e3b93c), transparent);
+  animation: launch-line-draw 0.5s ease 1.05s forwards;
+}
+@keyframes launch-boom-left {
+  0% { opacity: 0; transform: translateX(-60vw) scale(1.6); }
+  60% { opacity: 1; transform: translateX(0) scale(0.94); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes launch-boom-drop {
+  0% { opacity: 0; transform: translateY(-50vh) scale(1.8); }
+  60% { opacity: 1; transform: translateY(0) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes launch-boom-right {
+  0% { opacity: 0; transform: translateX(60vw) scale(1.6); }
+  60% { opacity: 1; transform: translateX(0) scale(0.94); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes launch-line-draw { to { width: min(70vw, 22rem); } }
+@media (prefers-reduced-motion: reduce) {
+  .launch-splash { display: none; }
+}
+.launch-logo {
+  width: min(55vw, 16rem); height: auto; margin-top: 1.25rem; opacity: 0;
+  animation: launch-logo-in 0.5s cubic-bezier(0.2, 1.6, 0.3, 1) 1.15s forwards;
+}
+@keyframes launch-logo-in {
+  0% { opacity: 0; transform: scale(1.5); }
+  60% { opacity: 1; transform: scale(0.95); }
+  100% { opacity: 1; transform: scale(1); }
+}
