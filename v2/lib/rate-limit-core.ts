@@ -54,6 +54,12 @@ export const RATE_BUCKETS = {
     message: "You've sent several support messages in the last hour — we have them. Give us a little time to reply before sending another.",
   },
   // Advisor burst: per business, on top of the 50/month ceiling.
+  // Customer approval-link signing: per link token hash.
+  approval_sign: {
+    limit: 10,
+    windowSeconds: 3600,
+    message: "Too many tries on this link. Wait a bit, then try again.",
+  },
   advisor_burst: {
     limit: 10,
     windowSeconds: 600,

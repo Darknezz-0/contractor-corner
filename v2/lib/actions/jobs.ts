@@ -232,6 +232,7 @@ export async function getJob(input: z.infer<typeof getJobRequest>) {
       customerId: job.customer_id,
       customerName: cust?.name ?? "Unknown",
       customerPhone: cust?.phone ?? "",
+      customerEmail: office ? (cust?.email ?? "") : "",
       title: job.title,
       description: job.description,
       address: job.address,

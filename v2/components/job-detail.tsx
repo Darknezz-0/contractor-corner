@@ -33,6 +33,7 @@ import {
   todayStr,
 } from "@/lib/helpers";
 import { HeadingIcon } from "@/components/heading-icon";
+import { ApprovalLinkCard } from "@/components/outgoing-cards";
 import type { FrozenDoc, JobDetailData, JobStatus, LineItem, Role } from "@/lib/types";
 
 function nextStepHint(d: JobDetailData, role: Role, solo?: boolean): string {
@@ -1093,13 +1094,13 @@ function QuoteSection({
                       : "Next: text the customer that the estimate is ready."}
                 </li>
                 <li className="muted">
-                  Customer approval, signing and deposit by link aren&apos;t connected yet —
-                  for now the customer replies to the text, then move the job to Quoted →
-                  Scheduled above.
+                  Or send the customer approval link below — they review the frozen
+                  estimate and sign with their name. Deposit is paid to you directly;
+                  FieldNDesk doesn&apos;t collect it.
                 </li>
                 <li className="muted">
-                  No reply? The Texts section has a payment-reminder draft; automatic
-                  follow-ups need a texting service connected first.
+                  No reply in a few days? A follow-up draft will be waiting on the
+                  Money tab — you tap Send, nothing goes out on its own.
                 </li>
               </ul>
               {!data.updates.some((u) => u.kind === "estimate") && (
@@ -1112,6 +1113,17 @@ function QuoteSection({
             </div>
           )}
         </Card>
+      )}
+
+      {role === "office" && approved.length > 0 && (
+        <ApprovalLinkCard
+          jobId={jobId}
+          customerName={data.job.customerName}
+          customerEmail={data.job.customerEmail}
+          customerPhone={data.job.customerPhone}
+          totalCents={data.totals.quoteCents}
+          onChange={onChange}
+        />
       )}
 
       {role === "office" && estimates.length > 0 && (
