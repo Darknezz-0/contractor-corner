@@ -727,6 +727,8 @@ function QuoteSection({
   const [advisorAnswers, setAdvisorAnswers] = useState<string[]>([]);
   const [visibleInPhoto, setVisibleInPhoto] = useState<string[]>([]);
   const [cannotVerify, setCannotVerify] = useState<string[]>([]);
+  const [checkedSummary, setCheckedSummary] = useState("");
+  const [advisorWarnings, setAdvisorWarnings] = useState<string[]>([]);
 
   // Capture-first: talk/type the scope (dimensions, materials, hours),
   // snap photos, one tap drafts the items for office review.
@@ -753,6 +755,8 @@ function QuoteSection({
         setAdvisorAnswers((r.questions ?? []).map(() => ""));
         setVisibleInPhoto(r.visibleInPhoto ?? []);
         setCannotVerify(r.cannotVerify ?? []);
+        setCheckedSummary(r.checkedSummary ?? "");
+        setAdvisorWarnings(r.warnings ?? []);
         setNotice(
           r.aiNote ??
             ((r.questions ?? []).length > 0 && r.draftsCreated === 0
@@ -948,10 +952,16 @@ function QuoteSection({
             : "Prices only come from what you say or the price book — never made up. Anything unpriced is flagged for the office below."}
         </p>
       </Card>
-      {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0) && (
+      {(advisorQuestions.length > 0 || visibleInPhoto.length > 0 || cannotVerify.length > 0 || checkedSummary) && (
         <Card className="card-accent-border">
           <div id="advisor-questions" />
-          <p className="section-title" style={{ fontSize: "1rem" }}>Answer these first — then Advisor can price it</p>
+          <p className="section-title" style={{ fontSize: "1rem" }}>{advisorQuestions.length > 0 ? "Answer these first — then Advisor can price it" : "Advisor checked"}</p>
+          {checkedSummary && <p className="mt-1 text-sm muted" style={{ margin: "0.25rem 0 0" }}>{checkedSummary}</p>}
+          {advisorWarnings.length > 0 && (
+            <ul className="mt-2 text-sm" style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem" }}>
+              {advisorWarnings.map((w) => <li key={w}>⚠️ {w}</li>)}
+            </ul>
+          )}
           {visibleInPhoto.length > 0 && (
             <p className="text-sm"><strong>Visible in photo:</strong> {visibleInPhoto.join("; ")}</p>
           )}

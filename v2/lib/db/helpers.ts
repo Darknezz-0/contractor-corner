@@ -24,6 +24,7 @@ import {
   clampMarkupPercent,
 } from "@/lib/advisor/guided-setup";
 import { normalizedItemKey } from "@/lib/advisor/dedupe";
+import { advisorCheckedSummary, completenessQuestions, selfCheckDrafts, type DraftLineLike } from "@/lib/advisor/thorough";
 import { storageAdapter } from "@/lib/adapters/storage";
 import { sanitizePhoto } from "@/lib/photo-sanitize";
 import type { Sess } from "./session";
@@ -365,6 +366,8 @@ export async function applyVoiceNoteToTarget(
   visibleInPhoto: string[];
   cannotVerify: string[];
   photosUsed: number;
+  checkedSummary: string;
+  warnings: string[];
 }> {
   const client = await db();
   const parent = target.jobId != null
@@ -383,7 +386,7 @@ export async function applyVoiceNoteToTarget(
   if (!draftItems) {
     // Job update (Rob/Claude/Zero, Jan 1, 2027): a site update saves
     // the note only. It never drafts money lines on its own.
-    return { voiceNoteId: noteRow.id, draftsCreated: 0, aiNote: null, questions: [], visibleInPhoto: [], cannotVerify: [], photosUsed: 0 };
+    return { voiceNoteId: noteRow.id, draftsCreated: 0, aiNote: null, questions: [], visibleInPhoto: [], cannotVerify: [], photosUsed: 0, checkedSummary: "", warnings: [] };
   }
   let draftsCreated = 0;
   let aiNote: string | null = null;
@@ -391,6 +394,8 @@ export async function applyVoiceNoteToTarget(
   let visibleInPhoto: string[] = [];
   let cannotVerify: string[] = [];
   let photosUsed = 0;
+  let checkedSummary = "";
+  let warnings: string[] = [];
   try {
     // Pricing source (Setup → Advisor): "book" prices drafted lines
     // from the company's active price book when the note stated no
@@ -527,7 +532,10 @@ export async function applyVoiceNoteToTarget(
         });
       } catch { historyEntries = []; }
     }
-    questions = extracted.questions ?? [];
+    // Phase 1 no-guess gate: deterministic completeness questions
+    // merge with model questions; critical gaps ask before pricing.
+    const gateQuestions = completenessQuestions(transcript, photosUsed > 0);
+    questions = [...new Set([...gateQuestions, ...(extracted.questions ?? [])])].slice(0, 5);
     visibleInPhoto = extracted.visibleInPhoto ?? [];
     cannotVerify = extracted.cannotVerify ?? [];
     if (extracted.notice) aiNote = extracted.notice;
@@ -551,6 +559,7 @@ export async function applyVoiceNoteToTarget(
       // Best-effort; within-note dedupe already ran.
     }
     let skippedDuplicates = 0;
+    const createdLines: DraftLineLike[] = [];
     for (const item of extracted.items) {
       if (
         existingDraftKeys.has(
@@ -605,6 +614,13 @@ export async function applyVoiceNoteToTarget(
       });
       if (itemErr) throw itemErr;
       draftsCreated++;
+      createdLines.push({
+        description: item.description,
+        qty: item.qty,
+        unitPriceCents: item.unitPriceCents ?? matched?.unitPriceCents ?? historyMatch?.unitPriceCents ?? suggestedMid ?? 0,
+        kind: item.kind,
+        origin: item.origin,
+      });
     }
     if (skippedDuplicates > 0) {
       const dupNote = `${skippedDuplicates} duplicate line${skippedDuplicates === 1 ? "" : "s"} already on this estimate — skipped, office check quantities.`;
@@ -615,6 +631,21 @@ export async function applyVoiceNoteToTarget(
         photosUsed > 0
           ? "Saved the note, but no billable items were found in the note or photos."
           : "Saved the note, but no billable items were found in it.";
+    }
+    // Money warnings/summary are office-only (Zero/Claude pre-ship,
+    // Jan 2, 2027): field never sees prices, totals, or book data.
+    warnings = sess.role === "office" ? selfCheckDrafts(createdLines, bookEntries) : [];
+    checkedSummary = sess.role === "office" ? advisorCheckedSummary({
+      priceBookCount: bookEntries.length,
+      historyCount: historyEntries.length,
+      photosUsed,
+      questionCount: questions.length,
+      warningCount: warnings.length,
+    }) : "Advisor drafted this for office review. Office checks prices before anything is sent.";
+    if (target.jobId != null && (warnings.length > 0 || checkedSummary)) {
+      try {
+        await logEvent(sess, target.jobId, "note_added", `${checkedSummary}${warnings.length ? ` Warnings: ${warnings.join(" | ")}` : ""}`);
+      } catch { /* best-effort */ }
     }
     if (questions.length > 0) {
       // Persist questions in job history so the office sees them later,
@@ -644,6 +675,8 @@ export async function applyVoiceNoteToTarget(
     visibleInPhoto,
     cannotVerify,
     photosUsed,
+    checkedSummary,
+    warnings,
   };
 }
 
