@@ -1,9 +1,6 @@
 // Session middleware: refreshes the Supabase Auth session on every
 // request and redirects unauthenticated users to /sign-in (except for
-// the public landing/pricing pages, auth routes, and the Stripe
-// webhook, which has no user session). Landing/pricing exemption
-// restored Dec 27, 2026: pages existed since Dec 25 but middleware
-// bounced logged-out visitors to /sign-in before they could render.
+// the auth routes and the Stripe webhook, which has no user session).
 // The (app) pages themselves call requireSess() and handle the
 // no_account / no_business stages via the onboarding page.
 
@@ -11,7 +8,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/", "/pricing", "/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/callback", "/auth/callback", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/dpa", "/subprocessors", "/dmca", "/accessibility", "/help"];
+const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/callback", "/auth/callback", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/dpa", "/subprocessors", "/dmca", "/accessibility", "/help", "/approve"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });
@@ -50,6 +47,12 @@ export async function middleware(req: NextRequest) {
   const isPublic =
     PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`)) ||
     path.startsWith("/api/stripe/webhook");
+  if (path.startsWith("/approve/")) {
+    // Customer approval link: token is the credential. Never cache,
+    // never leak the URL through a referrer.
+    res.headers.set("Cache-Control", "no-store");
+    res.headers.set("Referrer-Policy", "no-referrer");
+  }
   if (!hasAuthCookie && !isPublic && !path.startsWith("/api/")) {
     const signIn = new URL("/sign-in", req.url);
     return NextResponse.redirect(signIn);
