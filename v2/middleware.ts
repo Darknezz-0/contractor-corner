@@ -1,6 +1,10 @@
 // Session middleware: refreshes the Supabase Auth session on every
 // request and redirects unauthenticated users to /sign-in (except for
-// the auth routes and the Stripe webhook, which has no user session).
+// the public landing/pricing pages, auth routes, customer approval
+// links, and the Stripe webhook, which has no user session).
+// Landing/pricing exemption restored Dec 27, 2026 and again Jan 2,
+// 2027 after the approval-route edit dropped "/" and "/pricing" —
+// guarded by tests/routes.test.ts; do not remove them.
 // The (app) pages themselves call requireSess() and handle the
 // no_account / no_business stages via the onboarding page.
 
@@ -8,7 +12,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 
-const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/callback", "/auth/callback", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/dpa", "/subprocessors", "/dmca", "/accessibility", "/help", "/approve"];
+const PUBLIC_PATHS = ["/", "/pricing", "/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/callback", "/auth/callback", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json", "/delete-account", "/privacy", "/terms", "/disclaimer", "/cookies", "/acceptable-use", "/dpa", "/subprocessors", "/dmca", "/accessibility", "/help", "/approve"];
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({ request: req });

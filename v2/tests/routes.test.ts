@@ -33,3 +33,11 @@ test("every hamburger menu link resolves to a real page", () => {
     assert.ok(existsSync(join(root, page)), `${href} has no page at ${page}`);
   }
 });
+
+test("landing and pricing stay public in middleware (Dec 27 + Jan 2 regression)", () => {
+  const mw = readFileSync(join(root, "middleware.ts"), "utf8");
+  const list = mw.match(/const PUBLIC_PATHS = \[([^\]]+)\]/)?.[1] ?? "";
+  for (const p of ['"/"', '"/pricing"', '"/approve"', '"/sign-in"', '"/help"']) {
+    assert.ok(list.includes(p), `PUBLIC_PATHS is missing ${p} — logged-out visitors would bounce to /sign-in`);
+  }
+});
