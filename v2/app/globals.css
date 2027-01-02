@@ -953,3 +953,21 @@ button:active, [role="button"]:active { -webkit-tap-highlight-color: transparent
   60% { opacity: 1; transform: scale(0.95); }
   100% { opacity: 1; transform: scale(1); }
 }
+
+/* Rob Jan 2, 2027: words must break at spaces, never mid-word
+   ("COLLECTE D", "Estimat e" on his phone). */
+.money-cell { min-width: 0; padding: 0.65rem 0.55rem; }
+.money-value { font-size: clamp(1.15rem, 6.2vw, 1.75rem); }
+.money-label {
+  overflow-wrap: normal; word-break: normal; hyphens: none;
+  letter-spacing: 0.03em; line-height: 1.35;
+}
+.jobsec-head-title {
+  flex: none; white-space: nowrap;
+  overflow-wrap: normal; word-break: normal;
+}
+.jobsec-head-summary {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow-wrap: normal; word-break: normal;
+}
+.section-title { overflow-wrap: normal; word-break: normal; }
